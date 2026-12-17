@@ -1,0 +1,220 @@
+// The database schema. Each `model` is a table. `@map` / `@@map` keep the
+// actual Postgres names snake_case (users, created_at) while the TypeScript
+// side uses camelCase (User, createdAt).
+//
+// After changing this file: `npm run db:migrate` (creates + applies a migration).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// One row per person. Signing in with Microsoft creates (or updates) this
+// row, so the Xbox identity *is* the account.
+model User {
+  id         String   @id @default(uuid()) @db.Uuid
+  xuid       String   @unique // Xbox user id: permanent, unlike gamertags
+  gamertag   String
+  gamerpicUrl String? @map("gamerpic_url")
+  // true = created by an admin for a test challenge, not by signing in.
+  // Hidden from friend search; becomes false if the player ever signs in.
+  isPlaceholder Boolean @default(false) @map("is_placeholder")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  sessions           Session[]
+  sentRequests       Friendship[] @relation("requester")
+  receivedRequests   Friendship[] @relation("addressee")
+  challengesSent     Challenge[]  @relation("challenger")
+  challengesReceived Challenge[]  @relation("opponent")
+  challengesWon      Challenge[]  @relation("winner")
+  challengesForfeited Challenge[] @relation("forfeitedBy")
+  playerRank         PlayerRank?
+
+  @@map("users")
+}
+
+// A logged-in browser. The cookie holds a random token; we store only its
+// SHA-256 hash, so a leaked database can't be used to hijack sessions.
+model Session {
+  id        String   @id // sha256(token), hex
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+enum FriendshipStatus {
+  pending
+  accepted
+
+  @@map("friendship_status")
+}
+
+// A friend request, which becomes a friendship once accepted. One row per
+// pair (A->B and B->A are the same friendship; a unique index in the
+// migration SQL enforces that). Declining or unfriending deletes the row.
+model Friendship {
+  id          String           @id @default(uuid()) @db.Uuid
+  requesterId String           @map("requester_id") @db.Uuid
+  addresseeId String           @map("addressee_id") @db.Uuid
+  status      FriendshipStatus @default(pending)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  acceptedAt  DateTime?        @map("accepted_at") @db.Timestamptz
+
+  requester User @relation("requester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("addressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@map("friendships")
+}
+
+// Key-value store for the *service account*: the Xbox account the server
+// uses to call Halo's API when no user is around. Holds Microsoft's token
+// cache (incl. the refresh token), the Xbox/Halo tokens derived from it, and
+// which account is connected. These are credentials: never send them to the
+// browser or log them.
+model ServiceToken {
+  name      String   @id
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("service_tokens")
+}
+
+// Halo's medal catalog (Killing Spree, Double Kill, ...), synced from the API.
+model Medal {
+  nameId        BigInt   @id @map("name_id") // ids go above 2.1 billion: too big for Int
+  name          String
+  description   String
+  type          String // spree, multikill, skill, style, proficiency, mode
+  difficulty    String // normal, heroic, legendary, mythic
+  spriteIndex   Int      @map("sprite_index") // position in Halo's medal image sheet
+  sortingWeight Int      @map("sorting_weight")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("medals")
+}
+
+// Halo's career rank ladder (1 Recruit ... 272 Hero), synced from the API.
+model CareerRank {
+  rank       Int      @id
+  title      String // e.g. "General"
+  subtitle   String // e.g. "Platinum" (empty for some ranks)
+  tier       String // e.g. "2" (empty for some ranks)
+  tierType   String   @map("tier_type") // Bronze ... Onyx
+  xpRequired Int      @map("xp_required") // XP needed to finish this rank
+  iconPath   String   @map("icon_path") // path on Halo's image service
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("career_ranks")
+}
+
+// Each player's latest ranks, fetched by the service account. A cache:
+// refreshed when older than 15 minutes and someone looks at it.
+model PlayerRank {
+  userId           String   @id @map("user_id") @db.Uuid
+  careerRank       Int?     @map("career_rank")
+  careerXp         Int?     @map("career_xp") // progress within the current rank
+  csrValue         Int?     @map("csr_value") // Ranked Arena CSR; -1 while unplaced
+  csrTier          String?  @map("csr_tier") // Bronze ... Onyx, or "" while unplaced
+  csrSubTier       Int?     @map("csr_sub_tier") // 0-5 (shown as 1-6); Onyx has none
+  csrPlacementLeft Int?     @map("csr_placement_left")
+  fetchedAt        DateTime @map("fetched_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("player_ranks")
+}
+
+// The rules behind these values live in shared/challenge-rules.ts.
+enum ChallengeFormat {
+  first_to
+  single_match
+  most_over_matches
+  head_to_head
+
+  @@map("challenge_format")
+}
+
+enum MetricKind {
+  stat
+  medal
+
+  @@map("metric_kind")
+}
+
+enum PlaylistFilter {
+  any
+  ranked
+  social
+
+  @@map("playlist_filter")
+}
+
+enum ChallengeStatus {
+  pending // sent, waiting for the opponent
+  active // accepted: matches after acceptedAt count, until the deadline
+  completed // someone won (or it was a draw)
+  expired // deadline passed with no winner
+  declined // opponent said no
+  cancelled // challenger withdrew before it was accepted
+
+  @@map("challenge_status")
+}
+
+// A 1v1 challenge between two friends.
+model Challenge {
+  id           String          @id @default(uuid()) @db.Uuid
+  challengerId String          @map("challenger_id") @db.Uuid
+  opponentId   String          @map("opponent_id") @db.Uuid
+  format       ChallengeFormat
+  metricKind   MetricKind?     @map("metric_kind") // null for head_to_head
+  metricKey    String?         @map("metric_key") // stat key, or medal nameId as text
+  target       Int?
+  matchCount   Int?            @map("match_count")
+  playlist     PlaylistFilter  @default(any)
+  durationDays Int             @map("duration_days")
+
+  status        ChallengeStatus @default(pending)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  acceptedAt    DateTime?       @map("accepted_at") @db.Timestamptz
+  deadline      DateTime?       @db.Timestamptz // acceptedAt + durationDays
+  completedAt   DateTime?       @map("completed_at") @db.Timestamptz
+  winnerId      String?         @map("winner_id") @db.Uuid
+  forfeitedById String?         @map("forfeited_by_id") @db.Uuid // set when a player gives up
+
+  challenger  User  @relation("challenger", fields: [challengerId], references: [id], onDelete: Cascade)
+  opponent    User  @relation("opponent", fields: [opponentId], references: [id], onDelete: Cascade)
+  winner      User? @relation("winner", fields: [winnerId], references: [id], onDelete: SetNull)
+  forfeitedBy User? @relation("forfeitedBy", fields: [forfeitedById], references: [id], onDelete: SetNull)
+
+  @@map("challenges")
+}
+
+// One player's result in one matchmade match, saved the first time we read
+// it from Halo. Matches never change after they end, so each match costs one
+// API call ever. Only players who are Halo Challenges users get a row.
+model MatchResult {
+  matchId    String   @map("match_id")
+  xuid       String
+  startTime  DateTime @map("start_time") @db.Timestamptz
+  endTime    DateTime @map("end_time") @db.Timestamptz
+  playlistId String?  @map("playlist_id")
+  ranked     Boolean // the playlist has CSR
+  teamId     Int      @map("team_id")
+  outcome    Int // 1 tie, 2 win, 3 loss, 4 did not finish
+  stats      Json // Halo CoreStats numbers, e.g. { "Kills": 7 }
+  medals     Json // medal nameId -> count
+
+  @@id([matchId, xuid])
+  @@index([xuid, startTime], map: "match_results_player_time")
+  @@map("match_results")
+}

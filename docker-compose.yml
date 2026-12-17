@@ -1,0 +1,19 @@
+# Local Postgres for development. Start with: docker compose up -d
+# Fixed project name so containers/volumes do not depend on the folder name
+name: halo-challenges
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: halo
+      POSTGRES_PASSWORD: halo
+      POSTGRES_DB: halo_challenges
+    ports:
+      - "5432:5432"
+    volumes:
+      # Named volume so data survives `docker compose down` (use `down -v` to wipe it)
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

@@ -1,0 +1,19 @@
+# Dependencies (installed by `npm install`)
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Generated Prisma client (recreated by `npm install` / `prisma generate`)
+server/src/generated/
+
+# Secrets: never commit. server/.env.example shows which settings exist.
+.env*
+!.env.example
+*.pem
+
+# Logs and OS files
+npm-debug.log*
+*.log
+.DS_Store
