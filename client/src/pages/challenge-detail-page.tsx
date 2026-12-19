@@ -9,7 +9,7 @@ import { MedalIcon } from "../components/medal-icon";
 import { Gamerpic } from "../components/gamerpic";
 import { PlayerName } from "../components/player-name";
 import { statusText } from "../lib/challenge-status";
-import type { Challenge, ChallengeProgress, MatchLine, Player, PlayerProgress } from "../types";
+import type { Challenge, ChallengeProgress, MatchLine, Player, PlayerProgress, Series } from "../types";
 
 // One challenge with both players' progress bars.
 export default function ChallengeDetailPage() {
@@ -28,12 +28,14 @@ export default function ChallengeDetailPage() {
       {/* The first load can take a few seconds: the server is reading new matches from Halo. */}
       {isPending && <p className="text-zinc-500">Checking Halo for new matches…</p>}
       {isError && <p className="text-zinc-500">Challenge not found.</p>}
-      {data && me && <ChallengeDetail challenge={data.challenge} progress={data.progress} meId={me.id} />}
+      {data && me && <ChallengeDetail challenge={data.challenge} progress={data.progress} series={data.series} meId={me.id} />}
     </main>
   );
 }
 
-function ChallengeDetail({ challenge: c, progress, meId }: { challenge: Challenge; progress: ChallengeProgress | null; meId: string }) {
+function ChallengeDetail(props: { challenge: Challenge; progress: ChallengeProgress | null; series: Series; meId: string }) {
+  const { challenge: c, progress, series, meId } = props;
+  const them = c.challengerId === meId ? c.opponent : c.challenger;
   return (
     <>
       <header className="flex items-center gap-4">
@@ -46,6 +48,11 @@ function ChallengeDetail({ challenge: c, progress, meId }: { challenge: Challeng
             </p>
           )}
           <p className="text-sm text-zinc-500">{statusText(c, meId)}</p>
+          {c.rematchOfId && (
+            <Link to={`/challenges/${c.rematchOfId}`} className="text-sm text-green-700 hover:underline dark:text-green-400">
+              ↻ Rematch of an earlier challenge
+            </Link>
+          )}
         </div>
       </header>
 
@@ -54,6 +61,19 @@ function ChallengeDetail({ challenge: c, progress, meId }: { challenge: Challeng
         <span className="text-zinc-500">vs</span>
         <PlayerName player={c.opponent} />
       </div>
+
+      {series.played > 0 && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          <Link to={`/players/${them.xuid}`} className="hover:underline">
+            Series vs {them.gamertag}:{" "}
+            <span className="font-semibold">
+              {series.wins > series.losses ? "you lead" : series.losses > series.wins ? "they lead" : "tied"} {series.wins}–
+              {series.losses}
+              {series.draws > 0 && `–${series.draws}`}
+            </span>
+          </Link>
+        </p>
+      )}
 
       <PointsStakeSummary challenge={c} meId={meId} />
       <BetSummary challenge={c} meId={meId} />

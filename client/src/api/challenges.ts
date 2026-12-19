@@ -1,4 +1,4 @@
-import type { Challenge, ChallengeProgress, NewChallenge } from "../types";
+import type { Challenge, ChallengeProgress, NewChallenge, Series } from "../types";
 import { api } from "./client";
 
 export async function fetchChallenges(): Promise<Challenge[]> {
@@ -6,7 +6,9 @@ export async function fetchChallenges(): Promise<Challenge[]> {
   return data.challenges;
 }
 
-export async function fetchChallenge(id: string): Promise<{ challenge: Challenge; progress: ChallengeProgress | null }> {
+export async function fetchChallenge(
+  id: string,
+): Promise<{ challenge: Challenge; progress: ChallengeProgress | null; series: Series }> {
   const { data } = await api.get(`/challenges/${id}`);
   return data;
 }
@@ -17,6 +19,11 @@ export async function createChallenge(terms: NewChallenge): Promise<{ id: string
 }
 
 export type ChallengeResponse = "accept" | "decline" | "cancel" | "forfeit";
+
+export async function rematchChallenge(id: string): Promise<{ id: string; created: boolean }> {
+  const { data } = await api.post(`/challenges/${id}/rematch`);
+  return data;
+}
 
 export async function respondToChallenge(id: string, response: ChallengeResponse) {
   await api.post(`/challenges/${id}/${response}`);

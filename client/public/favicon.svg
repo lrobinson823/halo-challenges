@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Halo Challenges mark: a hexagon badge with two chevrons facing off ("versus") and a spark where they meet. -->
+  <defs>
+    <linearGradient id="hc-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22c55e"/>
+      <stop offset="1" stop-color="#15803d"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 2.5 58 17.5v29L32 61.5 6 46.5v-29z" fill="url(#hc-fill)" stroke="#052e16" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 8.5 52.8 20.5v23L32 55.5 11.2 43.5v-23z" fill="none" stroke="#bbf7d0" stroke-opacity=".35" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M15.5 21.5 26.5 32l-11 10.5M48.5 21.5 37.5 32l11 10.5" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 25.5 35.6 32 32 38.5 28.4 32z" fill="#fbbf24"/>
+</svg>

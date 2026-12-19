@@ -1,0 +1,13 @@
+{
+  "name": "Halo Challenges",
+  "short_name": "Halo Challenges",
+  "description": "Challenge your friends in Halo Infinite",
+  "icons": [
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ],
+  "theme_color": "#16a34a",
+  "background_color": "#09090b",
+  "display": "standalone",
+  "start_url": "/"
+}

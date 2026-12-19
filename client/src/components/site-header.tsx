@@ -5,6 +5,7 @@ import { fetchPoints } from "../api/rotating-challenges";
 import { buttonStyles } from "../lib/styles";
 import { Gamerpic } from "./gamerpic";
 import { NotificationBell } from "./notification-bell";
+import { Logo } from "./logo";
 
 export function SiteHeader() {
   const { data: me } = useMe();
@@ -21,8 +22,8 @@ export function SiteHeader() {
 
   return (
     <header className="flex items-center justify-between border-b border-zinc-200 px-6 py-3 dark:border-zinc-800">
-      <Link to="/" className="text-lg font-bold tracking-tight">
-        Halo Challenges
+      <Link to="/" className="text-lg" aria-label="Halo Challenges home">
+        <Logo />
       </Link>
       <nav className="flex items-center gap-5 text-sm">
         <Link to="/leaderboard" className="hover:underline">

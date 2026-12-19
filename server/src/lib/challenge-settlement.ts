@@ -4,6 +4,7 @@ import { getChallengeFor } from "./challenges";
 import { notify, type NewNotification } from "./notifications";
 import { payOutStakes, refundStakes } from "./points";
 import prisma from "./prisma";
+import { checkAchievementsInBackground } from "./achievements";
 
 // Deciding challenges: as soon as there's a winner, not at the deadline.
 //
@@ -66,7 +67,7 @@ async function finish(challengeId: string, outcome: Outcome) {
   if (!found) return null;
   const { item: c } = found;
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const { count } = await tx.challenge.updateMany({
       where: { id: challengeId, status: "active" },
       data:
@@ -111,6 +112,9 @@ async function finish(challengeId: string, outcome: Outcome) {
     await notify(tx, notes.map((n) => ({ ...n, challengeId })));
     return outcome;
   });
+  // After it's saved: wins, streaks, pots… may have unlocked achievements.
+  if (result) checkAchievementsInBackground(c.challengerId, c.opponentId);
+  return result;
 }
 
 // Every active challenge, one at a time (Halo rate-limits bursts).

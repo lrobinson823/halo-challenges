@@ -48,6 +48,8 @@ export type Challenge = {
   completedAt: string | null;
   winnerId: string | null;
   forfeitedById: string | null;
+  rematchOfId: string | null; // set if this challenge is a rematch
+  rematch: { id: string; status: ChallengeStatus } | null; // newest rematch made from this one
   challenger: Player;
   opponent: Player;
   medal: Medal | null;
@@ -127,7 +129,19 @@ export type PointsEntry = { id: string; amount: number; reason: string; descript
 
 export type Points = { balance: number; history: PointsEntry[] };
 
-export type NotificationType = "challenge_won" | "challenge_lost" | "challenge_draw" | "challenge_expired" | "challenge_forfeited";
+export type NotificationType =
+  | "challenge_won"
+  | "challenge_lost"
+  | "challenge_draw"
+  | "challenge_expired"
+  | "challenge_forfeited"
+  | "challenge_received"
+  | "challenge_accepted"
+  | "challenge_declined"
+  | "challenge_cancelled"
+  | "friend_request"
+  | "friend_accepted"
+  | "achievement_unlocked";
 
 export type AppNotification = {
   id: string;
@@ -153,3 +167,38 @@ export type LeaderboardEntry = {
 };
 
 export type Leaderboard = { entries: LeaderboardEntry[]; me: LeaderboardEntry | null; total: number };
+
+export type RivalryResult = "win" | "loss" | "draw" | "expired";
+
+// Your record against another player (from your side).
+export type Rivalry = {
+  wins: number;
+  losses: number;
+  draws: number;
+  expired: number;
+  played: number;
+  streak: { kind: "win" | "loss"; count: number } | null;
+  recent: { id: string; description: string; result: RivalryResult; forfeited: boolean; completedAt: string | null }[];
+};
+
+export type Series = Pick<Rivalry, "wins" | "losses" | "draws" | "played">;
+
+// One achievement's progress: its current value (null = no Halo data yet)
+// and, per tier, when it was unlocked (null = not yet).
+export type AchievementProgress = { id: string; value: number | null; tiers: (string | null)[] };
+
+export type Achievements = { achievements: AchievementProgress[]; haloUpdatedAt: string | null; haloError: string | null };
+
+// Lifetime matchmade stats (a trimmed copy of Halo's service record).
+export type CareerRecord = {
+  wins: number;
+  losses: number;
+  ties: number;
+  matches: number;
+  timePlayed: string; // ISO 8601 duration
+  core: Record<string, number>;
+  modes: Record<string, Record<string, number | string>>;
+  medals: { nameId: number; count: number }[];
+};
+
+export type CareerStats = { record: CareerRecord | null; fetchedAt: string | null; error: string | null };

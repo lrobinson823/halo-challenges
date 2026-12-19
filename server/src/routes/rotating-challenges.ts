@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { ClaimError, claimRotatingChallenge, getRotatingChallengesFor } from "../lib/rotating-challenges";
 import { currentUser, requireUser } from "../lib/session";
+import { checkAchievementsInBackground } from "../lib/achievements";
 
 const router = Router();
 router.use(requireUser);
@@ -19,7 +20,9 @@ router.post("/:id/claim", async (req: Request, res: Response) => {
     return;
   }
   try {
-    res.json(await claimRotatingChallenge(currentUser(req), id.data));
+    const me = currentUser(req);
+    res.json(await claimRotatingChallenge(me, id.data));
+    checkAchievementsInBackground(me.id); // dailies, points earned, perfect day…
   } catch (error) {
     // ClaimError = a reason to show the player; anything else is a real failure.
     if (error instanceof ClaimError) {

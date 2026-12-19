@@ -2,6 +2,7 @@ import "dotenv/config";
 import cookieParser from "cookie-parser";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { config, validateConfig } from "./config";
+import { startCareerStatsJob } from "./jobs/refresh-career-stats";
 import { startProfileRefreshJob } from "./jobs/refresh-profiles";
 import { startSettlementJob } from "./jobs/settle-challenges";
 import { loadUser } from "./lib/session";
@@ -52,4 +53,5 @@ app.listen(config.server.port, () => {
   console.log(`Server running at http://localhost:${config.server.port}`);
   startSettlementJob();
   startProfileRefreshJob();
+  startCareerStatsJob();
 });

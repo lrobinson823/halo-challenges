@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
-import { respondToChallenge, type ChallengeResponse } from "../api/challenges";
+import { Link, useNavigate } from "react-router";
+import { rematchChallenge, respondToChallenge, type ChallengeResponse } from "../api/challenges";
 import { errorMessage } from "../api/client";
 import { statusText } from "../lib/challenge-status";
 import { buttonStyles } from "../lib/styles";
@@ -66,7 +66,26 @@ export function ChallengeActions({ challenge: c }: { challenge: Challenge }) {
     },
   });
 
+  const navigate = useNavigate();
+  const rematch = useMutation({
+    mutationFn: () => rematchChallenge(c.id),
+    onSuccess: ({ id }) => {
+      queryClient.invalidateQueries({ queryKey: ["challenges"] });
+      queryClient.invalidateQueries({ queryKey: ["points"] }); // your stake is held again
+      navigate(`/challenges/${id}`);
+    },
+  });
+
   const them = c.iAmChallenger ? c.opponent : c.challenger;
+  const askRematch = () => {
+    // Same terms again, so a stake or side bet is a fresh agreement: confirm it.
+    const terms = [
+      c.betPoints !== null && `${formatPoints(c.betPoints)} of your points will be held again.`,
+      c.betAmount !== null && `Same ${formatBet(c.betAmount)} cash side bet, settled between you two.`,
+    ].filter(Boolean);
+    const question = `Send ${them.gamertag} a rematch with the same terms?`;
+    if (window.confirm(terms.length ? `${question}\n\n${terms.join("\n\n")}` : question)) rematch.mutate();
+  };
   const forfeit = () => {
     // Forfeiting can't be undone, so ask first.
     if (window.confirm(`Forfeit this challenge? ${them.gamertag} will be declared the winner.`)) {
@@ -111,13 +130,26 @@ export function ChallengeActions({ challenge: c }: { challenge: Challenge }) {
         Forfeit
       </button>
     );
+  } else if (c.status === "completed" || c.status === "expired") {
+    // A rematch that's still going? Link to it instead of offering another.
+    const live = c.rematch && (c.rematch.status === "pending" || c.rematch.status === "active") ? c.rematch : null;
+    buttons = live ? (
+      <Link to={`/challenges/${live.id}`} className={buttonStyles.secondary}>
+        {live.status === "pending" ? "Rematch sent" : "Rematch in progress"} →
+      </Link>
+    ) : (
+      <button className={buttonStyles.secondary} disabled={rematch.isPending} onClick={askRematch}>
+        ↻ Rematch
+      </button>
+    );
   }
   if (!buttons) return null;
 
+  const error = mutation.error ?? rematch.error;
   return (
     <div className="flex items-center gap-2">
       {buttons}
-      {mutation.isError && <span className="text-sm text-red-600">{errorMessage(mutation.error)}</span>}
+      {error && <span className="text-sm text-red-600">{errorMessage(error)}</span>}
     </div>
   );
 }

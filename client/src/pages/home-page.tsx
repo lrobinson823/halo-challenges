@@ -8,11 +8,11 @@ import {
   STATS,
   type Format,
 } from "../../../shared/challenge-rules";
-import { useQuery } from "@tanstack/react-query";
 import { loginUrl, useMe } from "../api/auth";
-import { fetchLeaderboard } from "../api/leaderboard";
 import { LeaderboardTable } from "../components/leaderboard-table";
 import { MedalIcon } from "../components/medal-icon";
+import type { Leaderboard } from "../types";
+import { Logo } from "../components/logo";
 
 // The landing page: what Halo Challenges is and how it works, section by
 // section. Public: signed-out visitors see "Sign in", signed-in players get
@@ -304,8 +304,21 @@ function DailiesAndWeeklies() {
 // ---------------------------------------------------------------------------
 // Leaderboard preview: the live top 5, straight from the real leaderboard.
 
+// Made-up players for the landing page preview (labelled as a sample), so
+// the section looks alive before there are real players to show.
+const SAMPLE_BOARD: Leaderboard = {
+  entries: [
+    { rank: 1, xuid: "sample-1", gamertag: "RedViper", gamerpicUrl: null, points: 48_250, wins: 37 },
+    { rank: 2, xuid: "sample-2", gamertag: "SilentCarbine", gamerpicUrl: null, points: 41_900, wins: 29 },
+    { rank: 3, xuid: "sample-3", gamertag: "BlueFalcon", gamerpicUrl: null, points: 36_475, wins: 31 },
+    { rank: 4, xuid: "sample-4", gamertag: "Zer0 Gravity", gamerpicUrl: null, points: 28_100, wins: 18 },
+    { rank: 5, xuid: "sample-5", gamertag: "WarthogWendy", gamerpicUrl: null, points: 22_640, wins: 22 },
+  ],
+  me: null,
+  total: 5,
+};
+
 function TopPlayers() {
-  const { data: board } = useQuery({ queryKey: ["leaderboard", "everyone", 5], queryFn: () => fetchLeaderboard("everyone", 5) });
   return (
     <Section id="leaderboard">
       <div className="grid items-center gap-10 md:grid-cols-2">
@@ -321,11 +334,10 @@ function TopPlayers() {
             </Link>
           </div>
         </div>
-        {board ? (
-          <LeaderboardTable board={board} compact />
-        ) : (
-          <div className="h-56 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-900" />
-        )}
+        <div className="flex flex-col gap-2">
+          <LeaderboardTable board={SAMPLE_BOARD} compact linkPlayers={false} />
+          <p className="text-right text-xs text-zinc-500">Sample leaderboard</p>
+        </div>
       </div>
     </Section>
   );
@@ -481,7 +493,9 @@ function Footer() {
   return (
     <footer className="border-t border-zinc-200 px-6 py-8 text-sm text-zinc-500 dark:border-zinc-800">
       <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:justify-between">
-        <span className="font-semibold text-zinc-700 dark:text-zinc-300">Halo Challenges</span>
+        <span className="text-zinc-700 dark:text-zinc-300">
+          <Logo size={22} />
+        </span>
         <span>
           A fan-made site. Not affiliated with or endorsed by Microsoft or Halo Studios. Halo is a trademark of Microsoft.
         </span>

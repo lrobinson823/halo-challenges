@@ -5,8 +5,10 @@ import type { Leaderboard, LeaderboardEntry } from "../types";
 import { Gamerpic } from "./gamerpic";
 
 // The ranked table, shared by the leaderboard page and the landing page.
-// `compact` drops the wins column and tightens spacing for the landing page.
-export function LeaderboardTable({ board, compact = false }: { board: Leaderboard; compact?: boolean }) {
+// `compact` drops the wins column and tightens spacing for the landing page;
+// `linkPlayers={false}` is for sample data, whose players have no profiles.
+export function LeaderboardTable(props: { board: Leaderboard; compact?: boolean; linkPlayers?: boolean }) {
+  const { board, compact = false, linkPlayers = true } = props;
   const { data: me } = useMe();
   if (board.entries.length === 0) {
     return <p className="py-8 text-center text-sm text-zinc-500">No players here yet.</p>;
@@ -27,7 +29,7 @@ export function LeaderboardTable({ board, compact = false }: { board: Leaderboar
         </thead>
         <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {board.entries.map((e) => (
-            <Row key={e.xuid} entry={e} isMe={e.xuid === me?.xuid} compact={compact} />
+            <Row key={e.xuid} entry={e} isMe={e.xuid === me?.xuid} compact={compact} link={linkPlayers} />
           ))}
           {meBelow && (
             <>
@@ -36,7 +38,7 @@ export function LeaderboardTable({ board, compact = false }: { board: Leaderboar
                   ⋯
                 </td>
               </tr>
-              <Row entry={meBelow} isMe compact={compact} />
+              <Row entry={meBelow} isMe compact={compact} link={linkPlayers} />
             </>
           )}
         </tbody>
@@ -47,7 +49,7 @@ export function LeaderboardTable({ board, compact = false }: { board: Leaderboar
 
 const PODIUM = ["🥇", "🥈", "🥉"];
 
-function Row({ entry: e, isMe, compact }: { entry: LeaderboardEntry; isMe: boolean; compact: boolean }) {
+function Row({ entry: e, isMe, compact, link }: { entry: LeaderboardEntry; isMe: boolean; compact: boolean; link: boolean }) {
   return (
     <tr className={isMe ? "bg-emerald-50 dark:bg-emerald-950/30" : ""}>
       <td className={`px-4 ${compact ? "py-2" : "py-3"} font-semibold tabular-nums`}>
@@ -57,9 +59,13 @@ function Row({ entry: e, isMe, compact }: { entry: LeaderboardEntry; isMe: boole
       <td className={`px-4 ${compact ? "py-2" : "py-3"}`}>
         <span className="flex items-center gap-2.5">
           <Gamerpic url={e.gamerpicUrl} gamertag={e.gamertag} size={compact ? 24 : 32} />
-          <Link to={`/players/${e.xuid}`} className="font-medium hover:underline">
-            {e.gamertag}
-          </Link>
+          {link ? (
+            <Link to={`/players/${e.xuid}`} className="font-medium hover:underline">
+              {e.gamertag}
+            </Link>
+          ) : (
+            <span className="font-medium">{e.gamertag}</span>
+          )}
           {isMe && <span className="text-xs text-emerald-700 dark:text-emerald-400">(you)</span>}
         </span>
       </td>

@@ -172,6 +172,22 @@ export type MatchStats = {
   }[];
 };
 
+// A player's lifetime matchmade totals ("service record"): kills, wins,
+// medals and so on, across every matchmade game they've played. Readable
+// for any player whose matchmade history is visible.
+export type ServiceRecord = {
+  Wins: number;
+  Losses: number;
+  Ties: number;
+  MatchesCompleted: number;
+  TimePlayed: string; // ISO 8601 duration, e.g. "P3DT4H12M"
+  CoreStats: Record<string, unknown> & { Medals?: { NameId: number; Count: number }[] };
+};
+
+export function getServiceRecord(account: HaloAccount, xuid: string) {
+  return json<ServiceRecord>(haloFetch(account, `${HALOSTATS}/hi/players/xuid(${xuid})/matchmade/servicerecord`));
+}
+
 export function getMatchStats(account: HaloAccount, matchId: string) {
   return json<MatchStats>(haloFetch(account, `${HALOSTATS}/hi/matches/${matchId}/stats`));
 }

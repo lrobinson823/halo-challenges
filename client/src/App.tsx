@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
+import { useMe } from "./api/auth";
 import { RequireSignIn } from "./components/require-sign-in";
 import { SiteHeader } from "./components/site-header";
 import AdminPage from "./pages/admin-page";
@@ -30,6 +31,7 @@ function App() {
           <Route path="/challenges/new" element={<NewChallengePage />} />
           <Route path="/challenges/:id" element={<ChallengeDetailPage />} />
           <Route path="/players/:xuid" element={<PlayerPage />} />
+          <Route path="/me" element={<MyProfileRedirect />} />
         </Route>
 
         {/* Admins only */}
@@ -44,3 +46,10 @@ function App() {
 }
 
 export default App;
+
+// /me -> your own profile (keeps ?tab=…, e.g. /me?tab=achievements).
+function MyProfileRedirect() {
+  const { data: me } = useMe();
+  const { search, hash } = useLocation();
+  return me ? <Navigate to={`/players/${me.xuid}${search}${hash}`} replace /> : null;
+}

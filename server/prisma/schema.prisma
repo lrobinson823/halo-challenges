@@ -40,6 +40,8 @@ model User {
   rotatingClaims     RotatingChallengeClaim[]
   notifications      Notification[]
   pointsEntries      PointsEntry[]
+  haloCareerStats    HaloCareerStats?
+  achievements       UserAchievement[]
 
   @@map("users")
 }
@@ -200,14 +202,19 @@ model Challenge {
   completedAt   DateTime?       @map("completed_at") @db.Timestamptz
   winnerId      String?         @map("winner_id") @db.Uuid
   forfeitedById String?         @map("forfeited_by_id") @db.Uuid // set when a player gives up
+  // Set on a rematch: the finished challenge it was created from.
+  rematchOfId   String?         @map("rematch_of_id") @db.Uuid
 
   challenger  User  @relation("challenger", fields: [challengerId], references: [id], onDelete: Cascade)
   opponent    User  @relation("opponent", fields: [opponentId], references: [id], onDelete: Cascade)
   winner      User? @relation("winner", fields: [winnerId], references: [id], onDelete: SetNull)
   forfeitedBy User? @relation("forfeitedBy", fields: [forfeitedById], references: [id], onDelete: SetNull)
+  rematchOf   Challenge?  @relation("rematch", fields: [rematchOfId], references: [id], onDelete: SetNull)
+  rematches   Challenge[] @relation("rematch")
   pointsEntries PointsEntry[]
   notifications Notification[]
 
+  @@index([rematchOfId])
   @@map("challenges")
 }
 
@@ -322,6 +329,13 @@ enum NotificationType {
   challenge_draw
   challenge_expired
   challenge_forfeited // the other player gave up: you win
+  challenge_received  // someone challenged you
+  challenge_accepted  // your challenge was accepted: it's on
+  challenge_declined  // your challenge was turned down
+  challenge_cancelled // the challenger took it back
+  friend_request      // someone wants to be friends
+  friend_accepted     // your friend request was accepted
+  achievement_unlocked // you reached a new achievement tier
 
   @@map("notification_type")
 }
@@ -341,4 +355,35 @@ model Notification {
 
   @@index([userId, createdAt])
   @@map("notifications")
+}
+
+// A player's lifetime Halo numbers used by achievements (kills, wins, medal
+// counts, highest rank...), copied from Halo's service record about once a
+// day. `stats` maps an achievement metric (e.g. "halo.kills") to its value.
+model HaloCareerStats {
+  userId    String   @id @map("user_id") @db.Uuid
+  stats     Json
+  // A trimmed copy of the service record (totals, mode stats, medal counts)
+  // for the profile's Career stats section.
+  record    Json?
+  fetchedAt DateTime @map("fetched_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("halo_career_stats")
+}
+
+// One unlocked achievement tier. `tier` counts from 1 (Bronze) to 6 (Onyx).
+// Kept forever, even if the number behind it later drops (e.g. friends).
+model UserAchievement {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  achievementId String   @map("achievement_id") // id from shared/achievements.ts
+  tier          Int
+  unlockedAt    DateTime @default(now()) @map("unlocked_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId, tier])
+  @@map("user_achievements")
 }

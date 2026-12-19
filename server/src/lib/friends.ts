@@ -1,4 +1,7 @@
+import type { Prisma } from "../generated/prisma/client";
+import { notify } from "./notifications";
 import prisma from "./prisma";
+import { checkAchievementsInBackground } from "./achievements";
 
 // The friendship between two users, if any, regardless of who sent it.
 const pairWhere = (a: string, b: string) => ({
@@ -81,21 +84,64 @@ export async function areFriends(a: string, b: string) {
 }
 
 // Send a friend request. If they already asked *you*, this accepts theirs.
-export async function sendFriendRequest(meId: string, otherId: string) {
-  const accepted = await prisma.friendship.updateMany({
-    where: { requesterId: otherId, addresseeId: meId, status: "pending" },
-    data: { status: "accepted", acceptedAt: new Date() },
-  });
-  if (accepted.count > 0) return;
-
-  const existing = await prisma.friendship.findFirst({ where: pairWhere(meId, otherId) });
-  if (existing) return; // already friends or already requested
-
-  try {
-    await prisma.friendship.create({ data: { requesterId: meId, addresseeId: otherId } });
-  } catch (error) {
+// Each outcome notifies the other person, in the same transaction as the change.
+export async function sendFriendRequest(me: { id: string; gamertag: string }, otherId: string) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const accepted = await tx.friendship.updateMany({
+      where: { requesterId: otherId, addresseeId: me.id, status: "pending" },
+      data: { status: "accepted", acceptedAt: new Date() },
+    });
+    if (accepted.count > 0) {
+      await notifyFriendAccepted(tx, me, otherId);
+      return "accepted" as const;
+    }
+    const existing = await tx.friendship.findFirst({ where: pairWhere(me.id, otherId) });
+    if (existing) return null; // already friends or already requested
+    await tx.friendship.create({ data: { requesterId: me.id, addresseeId: otherId } });
+    await notify(tx, [
+      {
+        userId: otherId,
+        type: "friend_request",
+        title: `${me.gamertag} sent you a friend request`,
+        body: "Accept it to start challenging each other.",
+      },
+    ]);
+    return "requested" as const;
+  }).catch((error) => {
     // P2002 = unique constraint: a request for this pair was created at the
     // same moment (double click). The database caught it, so nothing to do.
     if ((error as { code?: string }).code !== "P2002") throw error;
-  }
+    return null;
+  });
+  // After the save, so the check sees the new friendship ("Squad Up").
+  if (outcome === "accepted") checkAchievementsInBackground(me.id, otherId);
+}
+
+// Accept a request sent to me. The rules are in the WHERE: right row, sent
+// to me, still pending. Returns false if there was nothing to accept.
+export async function acceptFriendRequest(me: { id: string; gamertag: string }, friendshipId: string) {
+  const requesterId = await prisma.$transaction(async (tx) => {
+    const row = await tx.friendship.findFirst({ where: { id: friendshipId, addresseeId: me.id, status: "pending" } });
+    if (!row) return null;
+    const { count } = await tx.friendship.updateMany({
+      where: { id: friendshipId, addresseeId: me.id, status: "pending" },
+      data: { status: "accepted", acceptedAt: new Date() },
+    });
+    if (!count) return null;
+    await notifyFriendAccepted(tx, me, row.requesterId);
+    return row.requesterId;
+  });
+  if (requesterId) checkAchievementsInBackground(me.id, requesterId); // after the save
+  return requesterId !== null;
+}
+
+function notifyFriendAccepted(tx: Prisma.TransactionClient, me: { gamertag: string }, requesterId: string) {
+  return notify(tx, [
+    {
+      userId: requesterId,
+      type: "friend_accepted",
+      title: `${me.gamertag} accepted your friend request`,
+      body: "You're friends now. Send them a challenge!",
+    },
+  ]);
 }

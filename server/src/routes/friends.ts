@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { getFriendsOverview, searchPlayers, sendFriendRequest } from "../lib/friends";
+import { acceptFriendRequest, getFriendsOverview, searchPlayers, sendFriendRequest } from "../lib/friends";
 import { getPlayerRanks } from "../lib/player-ranks";
 import prisma from "../lib/prisma";
 import { currentUser, requireUser } from "../lib/session";
@@ -52,7 +52,7 @@ router.post("/requests", async (req: Request, res: Response) => {
     res.status(404).json({ error: "Player not found." });
     return;
   }
-  await sendFriendRequest(me.id, other.id);
+  await sendFriendRequest(me, other.id);
   res.status(204).end();
 });
 
@@ -64,12 +64,7 @@ router.post("/:id/accept", async (req: Request, res: Response) => {
     res.status(404).end();
     return;
   }
-  // The rules are in the WHERE: right row, sent to me, still pending.
-  const { count } = await prisma.friendship.updateMany({
-    where: { id: id.data, addresseeId: me.id, status: "pending" },
-    data: { status: "accepted", acceptedAt: new Date() },
-  });
-  res.status(count ? 204 : 404).end();
+  res.status((await acceptFriendRequest(me, id.data)) ? 204 : 404).end();
 });
 
 // DELETE /api/friends/:id — decline, cancel, or unfriend (either person may).

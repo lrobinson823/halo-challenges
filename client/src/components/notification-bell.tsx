@@ -19,8 +19,8 @@ export function NotificationBell() {
   const { data } = useQuery({ queryKey: KEY, queryFn: fetchNotifications, refetchInterval: 60_000 });
   const unread = data?.unread ?? 0;
 
-  // A new notification usually means a challenge finished and points moved,
-  // so refresh those too. We track the newest id we've seen to detect "new".
+  // A new notification means something changed (a challenge, points, a
+  // friendship), so refresh those lists too. We track the newest id we've seen to detect "new".
   const newestId = data?.items[0]?.id;
   const seenNewest = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -28,6 +28,7 @@ export function NotificationBell() {
     if (seenNewest.current && seenNewest.current !== newestId) {
       queryClient.invalidateQueries({ queryKey: ["points"] });
       queryClient.invalidateQueries({ queryKey: ["challenges"] });
+      queryClient.invalidateQueries({ queryKey: ["friends"] });
     }
     seenNewest.current = newestId;
   }, [newestId, queryClient]);
@@ -75,7 +76,8 @@ export function NotificationBell() {
   function openNotification(n: AppNotification) {
     if (!n.readAt) toggleRead.mutate({ id: n.id, read: true });
     setOpen(false);
-    if (n.challengeId) navigate(`/challenges/${n.challengeId}`);
+    const to = linkFor(n);
+    if (to) navigate(to);
   }
 
   return (
@@ -110,7 +112,7 @@ export function NotificationBell() {
 
           {!data || data.items.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-zinc-500">
-              No notifications yet. You'll get one when a challenge finishes.
+              No notifications yet. You'll get one for challenges and friend requests.
             </p>
           ) : (
             <ul className="max-h-[26rem] divide-y divide-zinc-100 overflow-y-auto dark:divide-zinc-900">
@@ -154,12 +156,28 @@ export function NotificationBell() {
   );
 }
 
+// Where clicking a notification goes: the challenge it's about, or Friends.
+function linkFor(n: AppNotification) {
+  if (n.challengeId) return `/challenges/${n.challengeId}`;
+  if (n.type === "friend_request" || n.type === "friend_accepted") return "/friends";
+  if (n.type === "achievement_unlocked") return "/me?tab=achievements";
+  return null;
+}
+
+// Record<NotificationType, …> makes TypeScript insist every type has an icon.
 const ICONS: Record<NotificationType, string> = {
   challenge_won: "🏆",
   challenge_forfeited: "🏆",
   challenge_lost: "💀",
   challenge_draw: "🤝",
   challenge_expired: "⏱️",
+  challenge_received: "⚔️",
+  challenge_accepted: "✅",
+  challenge_declined: "🚫",
+  challenge_cancelled: "↩️",
+  friend_request: "👋",
+  friend_accepted: "🤝",
+  achievement_unlocked: "🏅",
 };
 
 // "5 min ago", "yesterday", … using the browser's built-in formatter.
