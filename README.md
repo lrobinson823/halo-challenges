@@ -15,7 +15,7 @@ over 5 ranked matches", …) that are judged from real match data.
 | Backend | Node.js + Express 5 + TypeScript |
 | Validation | zod |
 | Database | PostgreSQL (Docker locally) + Prisma 6 |
-| Halo / Xbox | `halo-infinite-api`, `@azure/msal-node` (Sign in with Microsoft) |
+| Halo / Xbox | Our own client for Halo's official API (`server/src/lib/halo-api.ts`, sign-in chain in `xbox-auth.ts`), `@azure/msal-node` (Sign in with Microsoft) |
 
 ## How the code is organized
 

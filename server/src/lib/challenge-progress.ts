@@ -13,13 +13,13 @@ export type MatchLine = {
   kills: number;
   deaths: number;
   assists: number;
-  value: number; // what this match added (kills, medals, or 1 for a win)
+  value: number; // what this match added (kills, medals, ...)
   total: number | null; // running total after this match (null for "best single match")
   reachedTarget: boolean; // the match that hit the target
 };
 
 export type PlayerProgress = {
-  value: number; // total, best match, or wins, depending on the format
+  value: number; // total or best match, depending on the format
   matchesCounted: number;
   matches: MatchLine[]; // oldest first
   reachedAt: Date | null; // when they hit the target (null = not yet)
@@ -67,8 +67,8 @@ export function computeProgress(c: Challenge, players: Players, all: MatchResult
   const valueIn = (m: MatchResult) => {
     const medals = m.medals as Record<string, number>;
     const stats = m.stats as Record<string, number>;
-    if (c.metricKind === "medal") return medals[c.metricKey!] ?? 0;
-    if (c.metricKey && isStatKey(c.metricKey)) return stats[STATS[c.metricKey].field] ?? 0;
+    if (c.metricKind === "medal") return medals[c.metricKey] ?? 0;
+    if (isStatKey(c.metricKey)) return stats[STATS[c.metricKey].field] ?? 0;
     return 0;
   };
 
@@ -161,32 +161,6 @@ export function computeProgress(c: Challenge, players: Players, all: MatchResult
         ? null
         : challenger.value > opponent.value ? players.challenger.id : players.opponent.id;
       return { challenger, opponent, goal, leaderId };
-    }
-    case "head_to_head": {
-      // Matches both played, on opposing teams. A win is outcome 2.
-      const theirs = new Map(mine(players.opponent.xuid).map((m) => [m.matchId, m]));
-      const shared = mine(players.challenger.xuid)
-        .map((a) => ({ a, b: theirs.get(a.matchId) }))
-        .filter((s): s is { a: MatchResult; b: MatchResult } => !!s.b && s.a.teamId !== s.b.teamId);
-      const run = (side: "a" | "b"): PlayerProgress => {
-        // Only one side can win a shared match, so two players can never
-        // reach the target in the same match: no tie-break needed here.
-        let value = 0;
-        let reachedAt: Date | null = null;
-        const lines: MatchLine[] = [];
-        for (const s of shared) {
-          const won = s[side].outcome === 2 ? 1 : 0;
-          value += won;
-          const crossed = !reachedAt && value >= target;
-          if (crossed) reachedAt = s[side].endTime;
-          lines.push(line(s[side], won, value, crossed));
-          if (crossed) break; // target reached: later matches don't matter
-        }
-        return { value, matchesCounted: lines.length, matches: lines, reachedAt, valueAtReach: reachedAt ? value : null };
-      };
-      challenger = run("a");
-      opponent = run("b");
-      break;
     }
   }
 

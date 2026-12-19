@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
-import { getServiceSpartanToken, haloServiceFetch } from "../lib/halo-service-account";
+import { getCmsImage } from "../lib/halo-api";
+import { getServiceHaloAccount } from "../lib/halo-service-account";
 import prisma from "../lib/prisma";
 
 // Serves Halo's official artwork by fetching it with the service account's
@@ -7,7 +8,6 @@ import prisma from "../lib/prisma";
 const router = Router();
 
 const ONE_DAY = 24 * 60 * 60;
-const IMAGES = "https://gamecms-hacs.svc.halowaypoint.com/hi";
 
 const sendPng = (res: Response, body: Buffer) =>
   // Browsers may reuse it for a day without asking again.
@@ -21,11 +21,8 @@ let medalSheet: { body: Buffer; fetchedAt: number } | null = null;
 router.get("/medal-sheet.png", async (_req: Request, res: Response) => {
   if (!medalSheet || Date.now() - medalSheet.fetchedAt > ONE_DAY * 1000) {
     try {
-      const response = await fetch(`${IMAGES}/Waypoint/file/medals/images/medal_sheet_med.png`, {
-        headers: { "x-343-authorization-spartan": await getServiceSpartanToken() },
-      });
-      if (!response.ok) throw new Error(`Halo returned ${response.status}`);
-      medalSheet = { body: Buffer.from(await response.arrayBuffer()), fetchedAt: Date.now() };
+      const body = await getCmsImage(await getServiceHaloAccount(), "Waypoint/file/medals/images/medal_sheet_med.png");
+      medalSheet = { body, fetchedAt: Date.now() };
     } catch (error) {
       console.error("Medal sheet fetch failed", error);
       // Serve the old copy if we have one; otherwise give up for now.
@@ -57,8 +54,7 @@ router.get("/career-ranks/:rank.png", async (req: Request, res: Response) => {
       return;
     }
     try {
-      const response = await haloServiceFetch(`${IMAGES}/Images/file/${info.iconPath}`);
-      body = Buffer.from(await response.arrayBuffer());
+      body = await getCmsImage(await getServiceHaloAccount(), `Images/file/${info.iconPath}`);
       rankIcons.set(rank, body);
     } catch (error) {
       console.error("Career rank icon fetch failed", error);

@@ -4,7 +4,7 @@ import { toPublicMedal } from "./medals";
 import { getPlayerRanks } from "./player-ranks";
 import prisma from "./prisma";
 
-const player = { select: { id: true, xuid: true, gamertag: true } } as const;
+const player = { select: { id: true, xuid: true, gamertag: true, gamerpicUrl: true } } as const;
 
 // A user can only ever see challenges they're part of.
 const involving = (userId: string): Prisma.ChallengeWhereInput => ({
@@ -38,19 +38,19 @@ type Row = Prisma.ChallengeGetPayload<{ include: { challenger: typeof player; op
 // Add what the page needs: medal details, a description, both players' ranks.
 async function present(rows: Row[], userId: string) {
   // One query for all medals and one rank lookup for all players (not one per challenge).
-  const medalIds = rows.filter((r) => r.metricKind === "medal").map((r) => BigInt(r.metricKey!));
+  const medalIds = rows.filter((r) => r.metricKind === "medal").map((r) => BigInt(r.metricKey));
   const medals = medalIds.length ? await prisma.medal.findMany({ where: { nameId: { in: medalIds } } }) : [];
   const medalById = new Map(medals.map((m) => [String(m.nameId), toPublicMedal(m)]));
   const ranks = await getPlayerRanks(rows.flatMap((r) => [r.challengerId, r.opponentId]));
 
   return rows.map((r) => {
-    const medal = r.metricKind === "medal" ? (medalById.get(r.metricKey!) ?? null) : null;
+    const medal = r.metricKind === "medal" ? (medalById.get(r.metricKey) ?? null) : null;
     const metricName =
       r.metricKind === "medal"
         ? (medal?.name ?? "Unknown medal")
-        : r.metricKey && isStatKey(r.metricKey)
+        : isStatKey(r.metricKey)
           ? STATS[r.metricKey].label
-          : null;
+          : "Unknown stat";
     return {
       ...r,
       challenger: { ...r.challenger, ranks: ranks.get(r.challengerId) ?? null },

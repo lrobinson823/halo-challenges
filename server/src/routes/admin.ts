@@ -99,6 +99,9 @@ router.post("/test-challenges", async (req: Request, res: Response) => {
   const challenge = await prisma.challenge.create({
     data: {
       ...result.terms,
+      // No points stakes on test challenges: the opponent never accepts, so
+      // their stake could never be held.
+      betPoints: null,
       challengerId: me.id,
       opponentId: opponent.id,
       status: "active",

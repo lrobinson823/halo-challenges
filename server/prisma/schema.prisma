@@ -20,7 +20,9 @@ model User {
   id         String   @id @default(uuid()) @db.Uuid
   xuid       String   @unique // Xbox user id: permanent, unlike gamertags
   gamertag   String
-  gamerpicUrl String? @map("gamerpic_url")
+  gamerpicUrl String? @map("gamerpic_url") // Xbox profile picture, refreshed daily
+  // When gamerpic (and gamertag) were last fetched from Xbox profiles.
+  profileSyncedAt DateTime? @map("profile_synced_at") @db.Timestamptz
   // true = created by an admin for a test challenge, not by signing in.
   // Hidden from friend search; becomes false if the player ever signs in.
   isPlaceholder Boolean @default(false) @map("is_placeholder")
@@ -35,6 +37,9 @@ model User {
   challengesWon      Challenge[]  @relation("winner")
   challengesForfeited Challenge[] @relation("forfeitedBy")
   playerRank         PlayerRank?
+  rotatingClaims     RotatingChallengeClaim[]
+  notifications      Notification[]
+  pointsEntries      PointsEntry[]
 
   @@map("users")
 }
@@ -139,7 +144,6 @@ enum ChallengeFormat {
   first_to
   single_match
   most_over_matches
-  head_to_head
 
   @@map("challenge_format")
 }
@@ -176,12 +180,18 @@ model Challenge {
   challengerId String          @map("challenger_id") @db.Uuid
   opponentId   String          @map("opponent_id") @db.Uuid
   format       ChallengeFormat
-  metricKind   MetricKind?     @map("metric_kind") // null for head_to_head
-  metricKey    String?         @map("metric_key") // stat key, or medal nameId as text
+  metricKind   MetricKind      @map("metric_kind")
+  metricKey    String          @map("metric_key") // stat key, or medal nameId as text
   target       Int?
   matchCount   Int?            @map("match_count")
   playlist     PlaylistFilter  @default(any)
   durationDays Int             @map("duration_days")
+  // Optional side bet in whole US dollars (null = no bet). Only a record of
+  // what the players agreed: the app never moves money. They settle privately.
+  betAmount    Int?            @map("bet_amount")
+  // Optional in-app points stake, per player (null = none). Unlike the cash
+  // bet, the app enforces this one: both stakes are held, the winner gets both.
+  betPoints    Int?            @map("bet_points")
 
   status        ChallengeStatus @default(pending)
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
@@ -195,6 +205,8 @@ model Challenge {
   opponent    User  @relation("opponent", fields: [opponentId], references: [id], onDelete: Cascade)
   winner      User? @relation("winner", fields: [winnerId], references: [id], onDelete: SetNull)
   forfeitedBy User? @relation("forfeitedBy", fields: [forfeitedById], references: [id], onDelete: SetNull)
+  pointsEntries PointsEntry[]
+  notifications Notification[]
 
   @@map("challenges")
 }
@@ -217,4 +229,116 @@ model MatchResult {
   @@id([matchId, xuid])
   @@index([xuid, startTime], map: "match_results_player_time")
   @@map("match_results")
+}
+
+// ---------------------------------------------------------------------------
+// Daily & weekly challenges: our own, the same for everyone, regenerated at
+// each reset. Progress comes from match_results (matchmade only), like 1v1s.
+
+enum RotationPeriod {
+  daily
+  weekly
+
+  @@map("rotation_period")
+}
+
+// One challenge in one daily or weekly set. Created the first time anyone
+// looks at a new period (see lib/rotating-challenges.ts).
+model RotatingChallenge {
+  id          String         @id @default(uuid()) @db.Uuid
+  period      RotationPeriod
+  periodStart DateTime       @map("period_start") @db.Timestamptz
+  periodEnd   DateTime       @map("period_end") @db.Timestamptz
+  slot        Int // position in the set: 0, 1, 2, ...
+  template    String // which template it came from, e.g. "kills", "medal:Killing Spree"
+  kind        String // "stat", "medal", "wins" or "matches"
+  metricKey   String?        @map("metric_key") // stat key or medal nameId (null for wins/matches)
+  target      Int
+  rankedOnly  Boolean        @default(false) @map("ranked_only")
+  difficulty  String // easy, medium, hard
+  points      Int
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  claims RotatingChallengeClaim[]
+
+  // One set per period: a second generator racing the first can't add a duplicate.
+  @@unique([period, periodStart, slot])
+  @@map("rotating_challenges")
+}
+
+// "This player claimed this challenge." The unique pair makes a double claim
+// impossible, even if two clicks arrive at the same moment.
+model RotatingChallengeClaim {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  challengeId String   @map("challenge_id") @db.Uuid
+  claimedAt   DateTime @default(now()) @map("claimed_at") @db.Timestamptz
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge   RotatingChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  pointsEntry PointsEntry?
+
+  @@unique([userId, challengeId])
+  @@map("rotating_challenge_claims")
+}
+
+enum PointsReason {
+  challenge_claim // claimed a daily/weekly challenge
+  bet_hold // points put up on a 1v1
+  bet_payout // won a points bet
+  bet_refund // bet called off (declined, cancelled, draw, expired)
+  admin_grant // given by an admin (testing, prizes)
+
+  @@map("points_reason")
+}
+
+// The points ledger: one row per change, never edited. A player's balance
+// is the SUM of their rows, so every point can be traced to where it came from.
+model PointsEntry {
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  amount      Int // + earned, - spent
+  reason      PointsReason
+  description String // shown in the history, e.g. "Daily: Get 25 kills"
+  claimId     String?      @unique @map("claim_id") @db.Uuid
+  challengeId String?      @map("challenge_id") @db.Uuid // for bet_* rows: which 1v1
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  user  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claim     RotatingChallengeClaim? @relation(fields: [claimId], references: [id], onDelete: SetNull)
+  challenge Challenge?              @relation(fields: [challengeId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("points_entries")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications: "You won", "Draw", "Time's up", ... One row per player per
+// event. The text is written when it's created, so it reads the same later.
+
+enum NotificationType {
+  challenge_won
+  challenge_lost
+  challenge_draw
+  challenge_expired
+  challenge_forfeited // the other player gave up: you win
+
+  @@map("notification_type")
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  type        NotificationType
+  title       String
+  body        String
+  challengeId String?          @map("challenge_id") @db.Uuid // where a click goes
+  readAt      DateTime?        @map("read_at") @db.Timestamptz // null = unread
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge? @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
 }

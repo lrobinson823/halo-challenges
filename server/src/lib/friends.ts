@@ -21,7 +21,7 @@ export async function searchPlayers(meId: string, query: string) {
     where: { gamertag: { startsWith: literal, mode: "insensitive" }, id: { not: meId }, isPlaceholder: false },
     orderBy: { gamertag: "asc" },
     take: 10,
-    select: { id: true, xuid: true, gamertag: true },
+    select: { id: true, xuid: true, gamertag: true, gamerpicUrl: true },
   });
 
   // One query for all their friendships with me (not one per player).
@@ -53,8 +53,8 @@ export async function getFriendsOverview(meId: string) {
   const rows = await prisma.friendship.findMany({
     where: { OR: [{ requesterId: meId }, { addresseeId: meId }] },
     include: {
-      requester: { select: { id: true, xuid: true, gamertag: true } },
-      addressee: { select: { id: true, xuid: true, gamertag: true } },
+      requester: { select: { id: true, xuid: true, gamertag: true, gamerpicUrl: true } },
+      addressee: { select: { id: true, xuid: true, gamertag: true, gamerpicUrl: true } },
     },
   });
 

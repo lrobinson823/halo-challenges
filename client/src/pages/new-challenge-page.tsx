@@ -1,8 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   describeChallenge,
+  formatBet,
+  formatPoints,
   FORMATS,
   LIMITS,
   PLAYLISTS,
@@ -18,10 +20,13 @@ import { createChallenge } from "../api/challenges";
 import { errorMessage } from "../api/client";
 import { fetchFriends } from "../api/friends";
 import { fetchMedals } from "../api/medals";
+import { fetchPoints } from "../api/rotating-challenges";
+import { BetExplanation, PointsStakeExplanation } from "../components/bet-notice";
 import { MedalIcon } from "../components/medal-icon";
 import { DIFFICULTY_STYLES, MEDAL_DIFFICULTIES, MEDAL_TYPES, medalTypeLabel } from "../lib/medal-info";
 import { buttonStyles, inputStyles } from "../lib/styles";
-import type { Medal } from "../types";
+import type { Medal, Player } from "../types";
+import { Gamerpic } from "../components/gamerpic";
 
 const TYPE_FILTERS = ["all", ...(Object.keys(MEDAL_TYPES) as (keyof typeof MEDAL_TYPES)[])] as const;
 
@@ -46,7 +51,7 @@ export default function NewChallengePage() {
 // The challenge creation widget. It reacts to every click (showing/hiding
 // fields, filtering medals, live preview). The server re-checks everything
 // when it's sent.
-function ChallengeForm(props: { friends: { id: string; gamertag: string }[]; medals: Medal[] }) {
+function ChallengeForm(props: { friends: Player[]; medals: Medal[] }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { data: me } = useMe();
@@ -62,29 +67,45 @@ function ChallengeForm(props: { friends: { id: string; gamertag: string }[]; med
   const preselected = props.friends.find((f) => f.id === params.get("opponent"));
   const [opponentId, setOpponentId] = useState(preselected?.id ?? props.friends[0]?.id ?? "");
   const [format, setFormat] = useState<Format>("first_to");
-  const [metricKind, setMetricKind] = useState<"stat" | "medal">("medal");
+  const [metricKind, setMetricKind] = useState<"stat" | "medal">("stat");
   const [statKey, setStatKey] = useState<StatKey>("kills");
   const [medalId, setMedalId] = useState<number | null>(null);
   const [target, setTarget] = useState(3);
   const [matchCount, setMatchCount] = useState(5);
   const [playlist, setPlaylist] = useState<PlaylistFilter>("any");
   const [durationDays, setDurationDays] = useState(LIMITS.durationDays.default);
+  const [hasStake, setHasStake] = useState(false);
+  const [betPoints, setBetPoints] = useState(LIMITS.betPoints.default);
+  const { data: points } = useQuery({ queryKey: ["points"], queryFn: fetchPoints });
+  const balance = points?.balance ?? 0;
+  const queryClient = useQueryClient();
+  const [hasBet, setHasBet] = useState(false);
+  const [betAmount, setBetAmount] = useState(LIMITS.betAmount.default);
 
-  const needsMetric = FORMATS[format].needsMetric;
   const medal = props.medals.find((m) => m.nameId === medalId) ?? null;
-  const metricName = metricKind === "medal" ? (medal?.name ?? null) : STATS[statKey].label;
+  const metricName = metricKind === "medal" ? (medal?.name ?? "") : STATS[statKey].label;
 
   const terms: ChallengeTerms = {
     format,
-    metricKind: needsMetric ? metricKind : null,
-    metricKey: needsMetric ? (metricKind === "medal" ? String(medalId ?? "") : statKey) : null,
+    metricKind,
+    metricKey: metricKind === "medal" ? String(medalId ?? "") : statKey,
     target: format === "most_over_matches" ? null : target,
     matchCount: format === "most_over_matches" ? matchCount : null,
     playlist,
     durationDays,
+    betAmount: hasBet ? betAmount : null,
+    // Test challenges can't hold the opponent's stake (they never accept).
+    betPoints: hasStake && !testing ? betPoints : null,
   };
   const hasOpponent = testing ? gamertag.trim().length > 0 : Boolean(opponentId);
-  const ready = hasOpponent && (!needsMetric || metricKind === "stat" || medal);
+  const stakeTooBig = terms.betPoints !== null && terms.betPoints > balance;
+  const ready = hasOpponent && (metricKind === "stat" || medal) && !stakeTooBig;
+  // What's still missing, for the preview line.
+  const missing = !hasOpponent
+    ? "Pick an opponent to continue."
+    : stakeTooBig
+      ? "Not enough points for that stake."
+      : "Pick a medal to continue.";
 
   const create = useMutation({
     mutationFn: () =>
@@ -96,7 +117,10 @@ function ChallengeForm(props: { friends: { id: string; gamertag: string }[]; med
             startAt: startAt ? new Date(startAt).toISOString() : null,
           })
         : createChallenge({ ...terms, opponentId }),
-    onSuccess: () => navigate("/challenges"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["points"] }); // a stake was held
+      navigate("/challenges");
+    },
   });
 
   function submit(e: FormEvent) {
@@ -135,50 +159,35 @@ function ChallengeForm(props: { friends: { id: string; gamertag: string }[]; med
         ) : props.friends.length === 0 ? (
           <p className="text-sm text-zinc-500">You have no friends yet.</p>
         ) : (
-          <select value={opponentId} onChange={(e) => setOpponentId(e.target.value)} className={inputClass}>
-            {props.friends.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.gamertag}
-              </option>
-            ))}
-          </select>
+          <FriendPicker friends={props.friends} value={opponentId} onChange={setOpponentId} />
         )}
       </Field>
 
       <Field label="Format">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(Object.keys(FORMATS) as Format[]).map((f) => (
-            <Choice key={f} selected={format === f} onClick={() => setFormat(f)}>
-              <span className="font-medium">{FORMATS[f].label}</span>
-              <span className="text-xs text-zinc-500">{FORMATS[f].help}</span>
-            </Choice>
-          ))}
-        </div>
+        <FormatPicker value={format} onChange={setFormat} />
       </Field>
 
-      {needsMetric && (
-        <Field label="Metric">
-          <div className="flex gap-2">
-            <Choice selected={metricKind === "medal"} onClick={() => setMetricKind("medal")}>
-              Halo medal
-            </Choice>
-            <Choice selected={metricKind === "stat"} onClick={() => setMetricKind("stat")}>
-              General stat
-            </Choice>
-          </div>
-          {metricKind === "stat" ? (
-            <select value={statKey} onChange={(e) => setStatKey(e.target.value as StatKey)} className={inputClass}>
-              {(Object.keys(STATS) as StatKey[]).map((k) => (
-                <option key={k} value={k}>
-                  {STATS[k].label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <MedalPicker medals={props.medals} selected={medal} onSelect={(m) => setMedalId(m.nameId)} />
-          )}
-        </Field>
-      )}
+      <Field label="Metric">
+        <div className="flex gap-2">
+          <Choice selected={metricKind === "stat"} onClick={() => setMetricKind("stat")}>
+            General stat
+          </Choice>
+          <Choice selected={metricKind === "medal"} onClick={() => setMetricKind("medal")}>
+            Halo medal
+          </Choice>
+        </div>
+        {metricKind === "stat" ? (
+          <select value={statKey} onChange={(e) => setStatKey(e.target.value as StatKey)} className={inputClass}>
+            {(Object.keys(STATS) as StatKey[]).map((k) => (
+              <option key={k} value={k}>
+                {STATS[k].label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <MedalPicker medals={props.medals} selected={medal} onSelect={(m) => setMedalId(m.nameId)} />
+        )}
+      </Field>
 
       <div className="grid gap-6 sm:grid-cols-3">
         {format === "most_over_matches" ? (
@@ -186,7 +195,7 @@ function ChallengeForm(props: { friends: { id: string; gamertag: string }[]; med
             <NumberInput value={matchCount} onChange={setMatchCount} {...LIMITS.matchCount} />
           </Field>
         ) : (
-          <Field label={format === "head_to_head" ? "Wins needed" : "Target"}>
+          <Field label="Target">
             <NumberInput value={target} onChange={setTarget} {...LIMITS.target} />
           </Field>
         )}
@@ -204,12 +213,54 @@ function ChallengeForm(props: { friends: { id: string; gamertag: string }[]; med
         </Field>
       </div>
 
+      <Field label="Stake points (optional)">
+        {testing ? (
+          <p className="text-sm text-zinc-500">Not available for test challenges: the opponent never accepts, so their stake can't be held.</p>
+        ) : (
+          <>
+            <label className="flex w-fit items-center gap-2 text-sm">
+              <input type="checkbox" checked={hasStake} onChange={(e) => setHasStake(e.target.checked)} />
+              Put points on it
+            </label>
+            {hasStake && (
+              <div className="flex flex-wrap items-center gap-2">
+                <NumberInput value={betPoints} onChange={setBetPoints} min={LIMITS.betPoints.min} max={LIMITS.betPoints.max} />
+                <span className="text-sm text-zinc-500">
+                  pts each · you have {formatPoints(balance)} · winner gets {formatPoints(betPoints * 2)}
+                </span>
+              </div>
+            )}
+            {stakeTooBig && <p className="text-sm text-red-600">You don&apos;t have enough points for that stake.</p>}
+            <PointsStakeExplanation />
+          </>
+        )}
+      </Field>
+
+      <Field label="Cash side bet (optional)">
+        <label className="flex w-fit items-center gap-2 text-sm">
+          <input type="checkbox" checked={hasBet} onChange={(e) => setHasBet(e.target.checked)} />
+          Put money on it
+        </label>
+        {hasBet && (
+          <div className="flex items-center gap-2">
+            <span className="text-zinc-500">$</span>
+            <NumberInput value={betAmount} onChange={setBetAmount} min={LIMITS.betAmount.min} max={LIMITS.betAmount.max} />
+            <span className="text-sm text-zinc-500">whole dollars, up to {formatBet(LIMITS.betAmount.max)}</span>
+          </div>
+        )}
+        <BetExplanation />
+      </Field>
+
       {/* Live preview, using the same wording function the server uses. */}
       <div className="flex items-center gap-3 rounded-lg bg-zinc-100 p-4 dark:bg-zinc-900">
-        {needsMetric && metricKind === "medal" && medal && (
+        {metricKind === "medal" && medal && (
           <MedalIcon spriteIndex={medal.spriteIndex} name={medal.name} size={40} />
         )}
-        <p className="font-medium">{ready ? describeChallenge(terms, metricName) : "Pick a medal to continue."}</p>
+        <p className="font-medium">
+          {ready ? describeChallenge(terms, metricName) : missing}
+          {ready && terms.betPoints !== null && ` · ${formatPoints(terms.betPoints)} staked each`}
+          {ready && terms.betAmount !== null && ` · ${formatBet(terms.betAmount)} side bet`}
+        </p>
       </div>
 
       {create.isError && <p className="text-sm text-red-600">{errorMessage(create.error)}</p>}
@@ -301,14 +352,13 @@ function MedalPicker(props: { medals: Medal[]; selected: Medal | null; onSelect:
             </option>
           ))}
         </select>
-        {/* New tab, so leaving to read the guide doesn't lose the form. */}
-        <a href="/medals" target="_blank" rel="noopener" className="self-center text-sm text-green-700 hover:underline dark:text-green-500">
-          Medal guide ↗
-        </a>
       </div>
       {type !== "all" && <p className="text-sm text-zinc-500">{MEDAL_TYPES[type].explain}</p>}
 
-      <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-1 overflow-y-auto">
+      {/* A scroll box cuts off anything drawn outside its edges, so the
+          selected medal's border is drawn INSIDE the button (ring-inset),
+          and p-1 keeps the edge tiles off the box's edge. */}
+      <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-1 overflow-y-auto p-1">
         {shown.map((m) => (
           <button
             type="button" // not "submit": clicking a medal mustn't send the form
@@ -318,7 +368,7 @@ function MedalPicker(props: { medals: Medal[]; selected: Medal | null; onSelect:
             aria-pressed={props.selected?.nameId === m.nameId}
             className={`flex flex-col items-center gap-1 rounded-md p-1.5 text-center text-[11px] leading-tight ${
               props.selected?.nameId === m.nameId
-                ? "bg-green-600/15 ring-2 ring-green-600"
+                ? "bg-green-600/15 ring-2 ring-inset ring-green-600"
                 : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
             }`}
           >
@@ -373,6 +423,82 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+// The three formats as equal cards in a row (stacked on phones). Each shows
+// an icon, the rule in one line, and an example, so the difference is clear
+// at a glance.
+function FormatPicker({ value, onChange }: { value: Format; onChange: (f: Format) => void }) {
+  return (
+    // role="radiogroup"/"radio": exactly one can be chosen, and screen
+    // readers announce it that way.
+    <div role="radiogroup" aria-label="Format" className="grid gap-3 sm:grid-cols-3">
+      {(Object.keys(FORMATS) as Format[]).map((f) => {
+        const selected = value === f;
+        return (
+          <button
+            key={f}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(f)}
+            className={`relative flex h-full flex-col gap-2 rounded-lg border p-4 text-left transition-colors ${
+              selected
+                ? "border-green-600 bg-green-600/10 ring-1 ring-inset ring-green-600"
+                : "border-zinc-300 hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:bg-zinc-900"
+            }`}
+          >
+            {selected && (
+              <span aria-hidden className="absolute top-3 right-3 text-sm font-bold text-green-600">
+                ✓
+              </span>
+            )}
+            <FormatIcon format={f} selected={selected} />
+            <span className="font-semibold">{FORMATS[f].label}</span>
+            <span className="text-sm text-zinc-500">{FORMATS[f].help}</span>
+            <span className="mt-auto pt-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">e.g. {FORMATS[f].example}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Small line icons: a flag (race to a finish), a target (one big match), and
+// rising bars (a running total over several matches).
+function FormatIcon({ format, selected }: { format: Format; selected: boolean }) {
+  const paths: Record<Format, React.ReactNode> = {
+    first_to: (
+      <>
+        <path d="M5 21V4" />
+        <path d="M5 4h11l-2 4 2 4H5" />
+      </>
+    ),
+    single_match: (
+      <>
+        <circle cx="12" cy="12" r="8" />
+        <circle cx="12" cy="12" r="4" />
+        <circle cx="12" cy="12" r="0.5" />
+      </>
+    ),
+    most_over_matches: (
+      <>
+        <path d="M4 20h16" />
+        <path d="M7 16v-3M12 16V9M17 16V5" />
+      </>
+    ),
+  };
+  return (
+    <span
+      className={`flex h-9 w-9 items-center justify-center rounded-md ${
+        selected ? "bg-green-600 text-white" : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+      }`}
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {paths[format]}
+      </svg>
+    </span>
+  );
+}
+
 function Choice(props: { selected: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
@@ -401,5 +527,45 @@ function NumberInput(props: { value: number; onChange: (n: number) => void; min:
       onChange={(e) => props.onChange(Number(e.target.value))}
       className={inputClass}
     />
+  );
+}
+
+// Pick the opponent: one chip per friend with their gamerpic. A native
+// <select> can't show pictures, so this is a radio group instead (same
+// keyboard behavior: Tab in, arrow keys move between friends).
+function FriendPicker(props: { friends: Player[]; value: string; onChange: (id: string) => void }) {
+  const { friends, value, onChange } = props;
+  const move = (index: number) => onChange(friends[(index + friends.length) % friends.length].id);
+  return (
+    <div role="radiogroup" aria-label="Opponent" className="flex max-h-60 flex-wrap gap-2 overflow-y-auto p-0.5">
+      {friends.map((f, i) => {
+        const selected = f.id === value;
+        return (
+          <button
+            key={f.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            tabIndex={selected || (!value && i === 0) ? 0 : -1}
+            onClick={() => onChange(f.id)}
+            onKeyDown={(e) => {
+              const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+              if (step) {
+                e.preventDefault();
+                move(i + step);
+              }
+            }}
+            className={`flex items-center gap-2 rounded-full border py-1 pr-3.5 pl-1 text-sm transition-colors ${
+              selected
+                ? "border-green-600 bg-green-50 font-medium ring-1 ring-green-600 ring-inset dark:bg-green-950/40"
+                : "border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+            }`}
+          >
+            <Gamerpic url={f.gamerpicUrl} gamertag={f.gamertag} size={28} />
+            {f.gamertag}
+          </button>
+        );
+      })}
+    </div>
   );
 }

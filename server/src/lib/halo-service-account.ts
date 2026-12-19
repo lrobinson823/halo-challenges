@@ -1,9 +1,17 @@
 import type { ICachePlugin } from "@azure/msal-node";
-import { AutoTokenProvider, HaloInfiniteClient, type TokenPersister } from "halo-infinite-api";
 import { config } from "../config";
 import type { Prisma } from "../generated/prisma/client";
-import { createMsalClient, getXboxIdentity, SCOPES, type XboxIdentity } from "./microsoft";
+import type { HaloAccount } from "./halo-api";
+import { createMsalClient, SCOPES } from "./microsoft";
 import prisma from "./prisma";
+import {
+  createSpartanTokenSource,
+  fetchXboxLiveAuth,
+  getXboxIdentity,
+  type SpartanToken,
+  type XboxIdentity,
+  type XboxLiveAuth,
+} from "./xbox-auth";
 
 // The service account is the Xbox account the server uses for Halo API calls
 // that aren't on behalf of a signed-in user (ranks, matches, catalogs).
@@ -12,6 +20,7 @@ import prisma from "./prisma";
 
 const MSAL_CACHE = "msal.cache"; // Microsoft token cache (has the refresh token)
 const IDENTITY = "service.identity"; // which Xbox account is connected
+const SPARTAN = "halo.spartanToken"; // current Halo token (renewed every few hours)
 
 export class ServiceAccountNotConnectedError extends Error {
   constructor() {
@@ -28,16 +37,6 @@ async function saveValue(name: string, value: unknown) {
   const json = value as Prisma.InputJsonValue;
   await prisma.serviceToken.upsert({ where: { name }, create: { name, value: json }, update: { value: json } });
 }
-
-// halo-infinite-api asks a "TokenPersister" to load/save its Xbox and Halo
-// tokens by name. This one keeps them in the database.
-const dbTokenPersister: TokenPersister = {
-  load: (name) => loadValue(name),
-  save: (name, token) => saveValue(name, token),
-  clear: async (name) => {
-    await prisma.serviceToken.deleteMany({ where: { name } });
-  },
-};
 
 // MSAL calls these hooks around every token cache read/write, so its cache
 // (accounts, access tokens, refresh token) is stored in the database. MSAL
@@ -62,48 +61,33 @@ async function getServiceAccessToken() {
   return result.accessToken;
 }
 
-const serviceTokenProvider = () => new AutoTokenProvider(getServiceAccessToken, dbTokenPersister);
+// ONE token source for the whole server (not one per request), so requests
+// that need a new token at the same moment share a single fetch.
+const spartanTokens = createSpartanTokenSource(getServiceAccessToken, {
+  load: () => loadValue<SpartanToken>(SPARTAN),
+  save: (token) => saveValue(SPARTAN, token),
+  clear: async () => {
+    await prisma.serviceToken.deleteMany({ where: { name: SPARTAN } });
+  },
+});
 
-// A Halo API client that acts as the service account.
-export function getServiceHaloClient() {
-  return new HaloInfiniteClient(serviceTokenProvider());
+// Xbox Live authorization for the service account (for profile lookups).
+// Kept in memory only: it lasts hours, and re-making it after a restart is cheap.
+let xboxLiveAuth: XboxLiveAuth | null = null;
+let xboxLiveAuthPending: Promise<XboxLiveAuth> | null = null;
+export async function getServiceXboxLiveAuth(): Promise<string> {
+  if (xboxLiveAuth && new Date(xboxLiveAuth.expiresAt).getTime() - 60_000 > Date.now()) return xboxLiveAuth.header;
+  xboxLiveAuthPending ??= fetchXboxLiveAuth(await getServiceAccessToken()).finally(() => (xboxLiveAuthPending = null));
+  xboxLiveAuth = await xboxLiveAuthPending;
+  return xboxLiveAuth.header;
 }
+export const clearServiceXboxLiveAuth = () => void (xboxLiveAuth = null);
 
-// The raw Spartan token, for Halo endpoints the library doesn't wrap.
-export function getServiceSpartanToken() {
-  return serviceTokenProvider().getSpartanToken();
-}
-
-// Some Halo services (e.g. career ranks) also need a "clearance": an id for
-// the game configuration the account is on. It changes rarely, so we keep it
-// in memory for an hour.
-let clearance: { xuid: string; id: string; expiresAt: number } | null = null;
-
-async function getClearance(spartanToken: string) {
+// The service account as a HaloAccount: pass it to the functions in halo-api.ts.
+export async function getServiceHaloAccount(): Promise<HaloAccount> {
   const identity = await getServiceAccountIdentity();
   if (!identity) throw new ServiceAccountNotConnectedError();
-  if (clearance?.xuid === identity.xuid && clearance.expiresAt > Date.now()) return clearance.id;
-
-  const response = await fetch(
-    `https://settings.svc.halowaypoint.com/oban/flight-configurations/titles/hi/audiences/retail/players/xuid(${identity.xuid})/active`,
-    { headers: { "x-343-authorization-spartan": spartanToken, Accept: "application/json" } },
-  );
-  if (!response.ok) throw new Error(`Clearance request failed: ${response.status}`);
-  const { FlightConfigurationId } = (await response.json()) as { FlightConfigurationId: string };
-  clearance = { xuid: identity.xuid, id: FlightConfigurationId, expiresAt: Date.now() + 60 * 60 * 1000 };
-  return clearance.id;
-}
-
-// fetch() for Halo endpoints the library doesn't wrap, as the service account.
-export async function haloServiceFetch(url: string, options: { clearance?: boolean } = {}) {
-  const spartanToken = await getServiceSpartanToken();
-  const headers: Record<string, string> = { "x-343-authorization-spartan": spartanToken, Accept: "application/json" };
-  if (options.clearance) headers["343-clearance"] = await getClearance(spartanToken);
-
-  const response = await fetch(url, { headers });
-  // Error messages include the URL path and status only: never the token.
-  if (!response.ok) throw new Error(`Halo request failed: ${response.status} ${new URL(url).pathname}`);
-  return response;
+  return { xuid: identity.xuid, getSpartanToken: spartanTokens.getToken, clearSpartanToken: spartanTokens.clear };
 }
 
 export function getServiceAccountIdentity() {
@@ -118,7 +102,7 @@ export async function connectServiceAccount(code: string, codeVerifier: string) 
     where: {
       OR: [
         { name: { in: [MSAL_CACHE, IDENTITY] } },
-        { name: { startsWith: "xbox." } },
+        { name: { startsWith: "xbox." } }, // left over from the old library
         { name: { startsWith: "halo." } },
       ],
     },

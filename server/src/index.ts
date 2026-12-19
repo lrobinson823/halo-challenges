@@ -2,6 +2,8 @@ import "dotenv/config";
 import cookieParser from "cookie-parser";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { config, validateConfig } from "./config";
+import { startProfileRefreshJob } from "./jobs/refresh-profiles";
+import { startSettlementJob } from "./jobs/settle-challenges";
 import { loadUser } from "./lib/session";
 import adminRouter from "./routes/admin";
 import authRouter from "./routes/auth";
@@ -9,7 +11,11 @@ import challengesRouter from "./routes/challenges";
 import friendsRouter from "./routes/friends";
 import imagesRouter from "./routes/images";
 import medalsRouter from "./routes/medals";
+import leaderboardRouter from "./routes/leaderboard";
+import notificationsRouter from "./routes/notifications";
 import playersRouter from "./routes/players";
+import pointsRouter from "./routes/points";
+import rotatingChallengesRouter from "./routes/rotating-challenges";
 
 validateConfig();
 
@@ -29,6 +35,10 @@ app.use("/api/players", playersRouter);
 app.use("/api/medals", medalsRouter);
 app.use("/api/images", imagesRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/rotating-challenges", rotatingChallengesRouter);
+app.use("/api/points", pointsRouter);
+app.use("/api/notifications", notificationsRouter);
+app.use("/api/leaderboard", leaderboardRouter);
 
 // Last stop for any error a route throws (Express 5 also catches rejected
 // promises from async handlers and sends them here). Log the details, send
@@ -40,4 +50,6 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 app.listen(config.server.port, () => {
   console.log(`Server running at http://localhost:${config.server.port}`);
+  startSettlementJob();
+  startProfileRefreshJob();
 });

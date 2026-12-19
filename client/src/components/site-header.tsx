@@ -1,12 +1,17 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { loginUrl, logout, useMe } from "../api/auth";
+import { fetchPoints } from "../api/rotating-challenges";
 import { buttonStyles } from "../lib/styles";
+import { Gamerpic } from "./gamerpic";
+import { NotificationBell } from "./notification-bell";
 
 export function SiteHeader() {
   const { data: me } = useMe();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  // Only ask for points once we know someone is signed in.
+  const { data: points } = useQuery({ queryKey: ["points"], queryFn: fetchPoints, enabled: !!me });
 
   async function signOut() {
     await logout();
@@ -20,8 +25,8 @@ export function SiteHeader() {
         Halo Challenges
       </Link>
       <nav className="flex items-center gap-5 text-sm">
-        <Link to="/medals" className="hover:underline">
-          Medal guide
+        <Link to="/leaderboard" className="hover:underline">
+          Leaderboard
         </Link>
         {me ? (
           <>
@@ -36,7 +41,12 @@ export function SiteHeader() {
                 Admin
               </Link>
             )}
-            <Link to={`/players/${me.xuid}`} className="text-zinc-500 hover:underline">
+            <NotificationBell />
+            <Link to="/challenges?tab=daily" className="font-semibold text-amber-600 hover:underline dark:text-amber-400" title="Your points">
+              {(points?.balance ?? 0).toLocaleString()} pts
+            </Link>
+            <Link to={`/players/${me.xuid}`} className="flex items-center gap-2 text-zinc-500 hover:underline">
+              <Gamerpic url={me.gamerpicUrl} gamertag={me.gamertag} size={28} />
               {me.gamertag}
             </Link>
             <button onClick={signOut} className={buttonStyles.secondary}>

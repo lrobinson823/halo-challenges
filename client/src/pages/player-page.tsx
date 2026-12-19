@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { fetchPlayer } from "../api/players";
 import { CareerRankIcon, CsrBadge } from "../components/rank-badges";
 import { csrLabel } from "../lib/ranks";
+import { Gamerpic } from "../components/gamerpic";
 
 // A player's profile: career rank and Ranked Arena rank. The URL uses the
 // xuid, not the gamertag: gamertags can change, xuids never do.
@@ -20,7 +21,10 @@ export default function PlayerPage() {
   const csr = player.ranks?.csr;
   return (
     <Page>
-      <h1 className="text-3xl font-bold tracking-tight">{player.gamertag}</h1>
+      <div className="flex items-center gap-4">
+        <Gamerpic url={player.gamerpicUrl} gamertag={player.gamertag} size={80} />
+        <h1 className="text-3xl font-bold tracking-tight">{player.gamertag}</h1>
+      </div>
 
       <section className="flex flex-col gap-3 rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
         <h2 className="text-sm font-medium tracking-wide text-zinc-500 uppercase">Career rank</h2>

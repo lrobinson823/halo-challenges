@@ -5,8 +5,8 @@ import AdminPage from "./pages/admin-page";
 import ChallengeDetailPage from "./pages/challenge-detail-page";
 import ChallengesPage from "./pages/challenges-page";
 import FriendsPage from "./pages/friends-page";
+import LeaderboardPage from "./pages/leaderboard-page";
 import HomePage from "./pages/home-page";
-import MedalsPage from "./pages/medals-page";
 import NewChallengePage from "./pages/new-challenge-page";
 import PlayerPage from "./pages/player-page";
 import SignInErrorPage from "./pages/sign-in-error-page";
@@ -19,11 +19,12 @@ function App() {
       <Routes>
         {/* Public */}
         <Route path="/" element={<HomePage />} />
-        <Route path="/medals" element={<MedalsPage />} />
+        <Route path="/leaderboard" element={<LeaderboardPage />} />
         <Route path="/sign-in-error" element={<SignInErrorPage />} />
 
         {/* Signed-in players only */}
         <Route element={<RequireSignIn />}>
+          <Route path="/dailies" element={<Navigate to="/challenges?tab=daily" replace />} />
           <Route path="/friends" element={<FriendsPage />} />
           <Route path="/challenges" element={<ChallengesPage />} />
           <Route path="/challenges/new" element={<NewChallengePage />} />

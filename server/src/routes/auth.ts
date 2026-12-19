@@ -2,9 +2,11 @@ import { CryptoProvider } from "@azure/msal-node";
 import { Router, type Request, type Response } from "express";
 import { config } from "../config";
 import { connectServiceAccount } from "../lib/halo-service-account";
-import { createMsalClient, getXboxIdentity, SCOPES } from "../lib/microsoft";
+import { createMsalClient, SCOPES } from "../lib/microsoft";
+import { getXboxIdentity } from "../lib/xbox-auth";
 import prisma from "../lib/prisma";
 import { createSession, deleteSession, isAdmin } from "../lib/session";
+import { refreshProfileInBackground } from "../lib/xbox-profiles";
 
 const router = Router();
 
@@ -14,7 +16,9 @@ const OAUTH_COOKIE = "oauth";
 router.get("/me", (req: Request, res: Response) => {
   const user = req.user;
   res.json({
-    user: user ? { id: user.id, xuid: user.xuid, gamertag: user.gamertag, isAdmin: isAdmin(user) } : null,
+    user: user
+      ? { id: user.id, xuid: user.xuid, gamertag: user.gamertag, gamerpicUrl: user.gamerpicUrl, isAdmin: isAdmin(user) }
+      : null,
   });
 });
 
@@ -112,6 +116,7 @@ router.get("/callback", async (req: Request, res: Response) => {
     update: { gamertag: identity.gamertag, isPlaceholder: false },
   });
 
+  refreshProfileInBackground(user.xuid); // gamerpic: don't make sign-in wait for it
   await createSession(res, user.id);
   res.redirect(config.client.url);
 });

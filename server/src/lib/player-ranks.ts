@@ -1,6 +1,7 @@
 import type { CareerRank, PlayerRank } from "../generated/prisma/client";
 import { careerRankName } from "./career-ranks";
-import { getServiceHaloClient, haloServiceFetch } from "./halo-service-account";
+import { getCareerRanks, getPlaylistCsr } from "./halo-api";
+import { getServiceHaloAccount } from "./halo-service-account";
 import prisma from "./prisma";
 
 export const RANKED_ARENA_PLAYLIST = "edfef3ac-9cbe-4fa2-b949-8f29deafd483";
@@ -14,25 +15,18 @@ export type RankSummary = {
   fetchedAt: string | null;
 };
 
-type CareerRankResponse = {
-  RewardTracks: { Id: string; Result?: { CurrentProgress?: { Rank: number; PartialProgress: number } } }[];
-};
-
 // Fetch fresh ranks from Halo for these players and save them.
 async function fetchAndStore(players: { id: string; xuid: string }[]) {
-  const halo = getServiceHaloClient();
+  const account = await getServiceHaloAccount();
 
   for (let i = 0; i < players.length; i += BATCH) {
     const batch = players.slice(i, i + BATCH);
     const xuids = batch.map((p) => p.xuid);
-    const query = xuids.map((x) => `players=xuid(${x})`).join("&");
 
     // Both requests at once: they don't depend on each other.
     const [csrs, career] = await Promise.all([
-      halo.getPlaylistCsr(RANKED_ARENA_PLAYLIST, xuids),
-      haloServiceFetch(`https://economy.svc.halowaypoint.com/hi/careerranks/careerRank1?${query}`, {
-        clearance: true,
-      }).then((r) => r.json() as Promise<CareerRankResponse>),
+      getPlaylistCsr(account, RANKED_ARENA_PLAYLIST, xuids),
+      getCareerRanks(account, xuids),
     ]);
 
     await prisma.$transaction(

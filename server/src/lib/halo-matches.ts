@@ -1,6 +1,6 @@
-import { MatchType, type HaloInfiniteClient, type MatchStats } from "halo-infinite-api";
 import type { MatchResult } from "../generated/prisma/client";
-import { getServiceHaloClient } from "./halo-service-account";
+import { getMatchStats, getPlayerMatches, getPlaylist, MatchType, type HaloAccount, type MatchStats } from "./halo-api";
+import { getServiceHaloAccount } from "./halo-service-account";
 import prisma from "./prisma";
 
 const PAGE_SIZE = 25; // the most Halo returns per history request
@@ -23,11 +23,11 @@ export async function syncPlayerMatches(xuid: string, since: Date) {
   const last = lastSync.get(xuid);
   if (last && Date.now() - last.at < RECHECK_MS && last.since <= since.getTime()) return;
 
-  const client = getServiceHaloClient();
+  const account = await getServiceHaloAccount();
   const newMatchIds: string[] = [];
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    const history = await client.getPlayerMatches(xuid, MatchType.Matchmaking, PAGE_SIZE, page * PAGE_SIZE);
+    const history = await getPlayerMatches(account, xuid, MatchType.Matchmaking, PAGE_SIZE, page * PAGE_SIZE);
     const recent = history.filter((m) => new Date(m.MatchInfo.StartTime) >= since);
 
     if (recent.length > 0) {
@@ -46,14 +46,14 @@ export async function syncPlayerMatches(xuid: string, since: Date) {
 
   // One request per new match. One at a time on purpose: Halo rate-limits.
   for (const matchId of newMatchIds) {
-    await saveMatch(client, await client.getMatchStats(matchId));
+    await saveMatch(account, await getMatchStats(account, matchId));
   }
 
   lastSync.set(xuid, { at: Date.now(), since: since.getTime() });
 }
 
 // Save one row per Halo Challenges user who played in the match.
-async function saveMatch(client: HaloInfiniteClient, match: MatchStats) {
+async function saveMatch(account: HaloAccount, match: MatchStats) {
   const xuidOf = (playerId: string) => /^xuid\((\d+)\)$/.exec(playerId)?.[1]; // bots look like "bid(...)"
   const humans = match.Players.flatMap((p) => {
     const xuid = xuidOf(p.PlayerId);
@@ -68,7 +68,7 @@ async function saveMatch(client: HaloInfiniteClient, match: MatchStats) {
   const ours = new Set(ourUsers.map((u) => u.xuid));
 
   const playlistId = match.MatchInfo.Playlist?.AssetId ?? null;
-  const ranked = playlistId ? await isRankedPlaylist(client, playlistId) : false;
+  const ranked = playlistId ? await isRankedPlaylist(account, playlistId) : false;
 
   const rows = humans
     .filter((h) => ours.has(h.xuid))
@@ -99,10 +99,10 @@ async function saveMatch(client: HaloInfiniteClient, match: MatchStats) {
   if (rows.length > 0) await prisma.matchResult.createMany({ data: rows, skipDuplicates: true });
 }
 
-async function isRankedPlaylist(client: HaloInfiniteClient, playlistId: string) {
+async function isRankedPlaylist(account: HaloAccount, playlistId: string) {
   let ranked = rankedPlaylists.get(playlistId);
   if (ranked === undefined) {
-    ranked = (await client.getPlaylist(playlistId)).HasCsr;
+    ranked = (await getPlaylist(account, playlistId)).HasCsr;
     rankedPlaylists.set(playlistId, ranked);
   }
   return ranked;

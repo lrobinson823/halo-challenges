@@ -1,11 +1,12 @@
 import type { Medal } from "../generated/prisma/client";
-import { getServiceHaloClient } from "./halo-service-account";
+import { getMedalsMetadataFile } from "./halo-api";
+import { getServiceHaloAccount } from "./halo-service-account";
 import prisma from "./prisma";
 
 // Download Halo's medal catalog and save it. Safe to re-run: existing medals
 // are updated, new ones added ("upsert" = insert or update).
 export async function syncMedals() {
-  const file = await getServiceHaloClient().getMedalsMetadataFile();
+  const file = await getMedalsMetadataFile(await getServiceHaloAccount());
 
   // The file stores type/difficulty as indexes into lookup arrays,
   // e.g. difficultyIndex 1 -> file.difficulties[1] -> "heroic".

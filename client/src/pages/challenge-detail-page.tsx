@@ -3,11 +3,13 @@ import { Link, useParams } from "react-router";
 import { isStatKey, STATS } from "../../../shared/challenge-rules";
 import { useMe } from "../api/auth";
 import { fetchChallenge } from "../api/challenges";
+import { BetSummary, PointsStakeSummary } from "../components/bet-notice";
 import { ChallengeActions } from "../components/challenge-card";
 import { MedalIcon } from "../components/medal-icon";
+import { Gamerpic } from "../components/gamerpic";
 import { PlayerName } from "../components/player-name";
 import { statusText } from "../lib/challenge-status";
-import type { Challenge, ChallengeProgress, MatchLine, PlayerProgress } from "../types";
+import type { Challenge, ChallengeProgress, MatchLine, Player, PlayerProgress } from "../types";
 
 // One challenge with both players' progress bars.
 export default function ChallengeDetailPage() {
@@ -53,6 +55,9 @@ function ChallengeDetail({ challenge: c, progress, meId }: { challenge: Challeng
         <PlayerName player={c.opponent} />
       </div>
 
+      <PointsStakeSummary challenge={c} meId={meId} />
+      <BetSummary challenge={c} meId={meId} />
+
       {c.status === "pending" ? (
         <p className="text-zinc-500">Progress starts counting once {c.opponent.gamertag} accepts.</p>
       ) : progress ? (
@@ -68,13 +73,11 @@ function ChallengeDetail({ challenge: c, progress, meId }: { challenge: Challeng
 
 function ProgressSection({ challenge: c, progress }: { challenge: Challenge; progress: ChallengeProgress }) {
   const unit =
-    c.format === "head_to_head"
-      ? "wins"
-      : c.metricKind === "medal"
-        ? `× ${c.medal?.name ?? "medal"}`
-        : c.metricKey && isStatKey(c.metricKey)
-          ? STATS[c.metricKey].label.toLowerCase()
-          : "";
+    c.metricKind === "medal"
+      ? `× ${c.medal?.name ?? "medal"}`
+      : isStatKey(c.metricKey)
+        ? STATS[c.metricKey].label.toLowerCase()
+        : "";
   const leader =
     progress.leaderId === c.challenger.id ? c.challenger : progress.leaderId === c.opponent.id ? c.opponent : null;
   const bothDone = progress.challenger.reachedAt && progress.opponent.reachedAt;
@@ -83,13 +86,20 @@ function ProgressSection({ challenge: c, progress }: { challenge: Challenge; pro
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-      <h2 className="font-medium">Progress</h2>
+      <h2 className="font-medium">{c.status === "active" ? "Progress" : "Results"}</h2>
       {progress.syncError && <p className="text-sm text-amber-700 dark:text-amber-400">{progress.syncError}</p>}
 
-      <ProgressBar name={c.challenger.gamertag} p={progress.challenger} goal={progress.goal} unit={unit} challenge={c} won={leader?.id === c.challenger.id} />
-      <ProgressBar name={c.opponent.gamertag} p={progress.opponent} goal={progress.goal} unit={unit} challenge={c} won={leader?.id === c.opponent.id} />
+      <ProgressBar player={c.challenger} p={progress.challenger} goal={progress.goal} unit={unit} challenge={c} won={leader?.id === c.challenger.id} />
+      <ProgressBar player={c.opponent} p={progress.opponent} goal={progress.goal} unit={unit} challenge={c} won={leader?.id === c.opponent.id} />
 
-      {leader && (
+      {leader && c.status === "active" && (
+        <p className="text-sm font-medium text-green-700 dark:text-green-400">
+          {leader.gamertag} {c.format === "most_over_matches" ? "has the higher total" : "reached the target first"}. Confirming
+          the result: the challenge finishes automatically about 10 minutes after the deciding match, and you'll both get a
+          notification.
+        </p>
+      )}
+      {leader && c.status === "completed" && (
         <p className="text-sm font-medium text-green-700 dark:text-green-400">
           {leader.gamertag} won!{" "}
           {c.format === "most_over_matches" ? "Higher total after all matches." : "Reached the target first."}
@@ -97,20 +107,25 @@ function ProgressSection({ challenge: c, progress }: { challenge: Challenge; pro
       )}
       {!leader && bothDone && (
         <p className="text-sm font-medium text-zinc-600 dark:text-zinc-300">
-          Both players finished at the same time with the same total: it's a draw.
+          Both players finished at the same time with the same total: {c.status === "active" ? "it's heading for a draw." : "it's a draw."}
         </p>
+      )}
+      {c.status === "expired" && (
+        <p className="text-sm font-medium text-zinc-600 dark:text-zinc-300">Time ran out before anyone won.</p>
       )}
 
       <p className="text-xs text-zinc-500">
         Counting {c.playlist === "any" ? "all matchmade" : c.playlist} matches from {when(c.acceptedAt)} to {when(c.deadline)}.
         New matches show up a few minutes after they end.
+        {c.status === "active" && " No need to wait for the deadline: it ends as soon as someone wins."}
       </p>
     </section>
   );
 }
 
-function ProgressBar(props: { name: string; p: PlayerProgress; goal: number; unit: string; challenge: Challenge; won: boolean }) {
-  const { name, p, goal, unit, challenge: c, won } = props;
+function ProgressBar(props: { player: Player; p: PlayerProgress; goal: number; unit: string; challenge: Challenge; won: boolean }) {
+  const { player, p, goal, unit, challenge: c, won } = props;
+  const name = player.gamertag;
   const pct = Math.min(100, Math.round((p.value / Math.max(goal, 1)) * 100));
   const label =
     c.format === "most_over_matches"
@@ -122,14 +137,13 @@ function ProgressBar(props: { name: string; p: PlayerProgress; goal: number; uni
   const matches =
     c.format === "most_over_matches"
       ? `${p.matchesCounted} of ${c.matchCount} matches played`
-      : c.format === "head_to_head"
-        ? `${plural(p.matchesCounted, "match")} against each other`
-        : `${plural(p.matchesCounted, "match")} counted`;
+      : `${plural(p.matchesCounted, "match")} counted`;
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-baseline justify-between gap-2 text-sm">
-        <span className="font-medium">
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="flex items-center gap-2 font-medium">
+          <Gamerpic url={player.gamerpicUrl} gamertag={name} size={22} />
           {name} {won && <span className="text-green-700 dark:text-green-400">· won 🏆</span>}
         </span>
         <span>{label}</span>
@@ -166,7 +180,7 @@ function MatchBreakdown({ lines, unit, challenge: c }: { lines: MatchLine[]; uni
     return <p className="mt-2 text-zinc-500">No matches counted yet. Only matchmade games started after the challenge began count.</p>;
   }
   const showsTotal = c.format !== "single_match";
-  const addedLabel = c.format === "head_to_head" ? "Win?" : c.format === "single_match" ? `This match (${unit})` : `Added (${unit})`;
+  const addedLabel = c.format === "single_match" ? `This match (${unit})` : `Added (${unit})`;
   const time = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 
   return (
@@ -197,7 +211,7 @@ function MatchBreakdown({ lines, unit, challenge: c }: { lines: MatchLine[]; uni
                 {m.kills} / {m.deaths} / {m.assists}
               </td>
               <td className="py-1 pr-3 text-right">
-                {c.format === "head_to_head" ? (m.value ? "+1" : "0") : c.format === "single_match" ? m.value : `+${m.value}`}
+                {c.format === "single_match" ? m.value : `+${m.value}`}
               </td>
               {showsTotal && (
                 <td className="py-1 text-right">
@@ -212,7 +226,6 @@ function MatchBreakdown({ lines, unit, challenge: c }: { lines: MatchLine[]; uni
       {c.format === "single_match" && (
         <p className="mt-1 text-zinc-500">Best single match counts, not the total. The highlighted match is the first to hit the target.</p>
       )}
-      {c.format === "head_to_head" && <p className="mt-1 text-zinc-500">Only matches you both played on opposing teams count.</p>}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 // (JSON has no Date type), e.g. "2026-12-16T21:30:00.000Z".
 import type { Format, PlaylistFilter } from "../../../shared/challenge-rules";
 
-export type CurrentUser = { id: string; xuid: string; gamertag: string; isAdmin: boolean };
+export type CurrentUser = { id: string; xuid: string; gamertag: string; gamerpicUrl: string | null; isAdmin: boolean };
 
 export type RankSummary = {
   career: { rank: number; name: string; xp: number; xpRequired: number } | null;
@@ -10,7 +10,7 @@ export type RankSummary = {
   fetchedAt: string | null;
 };
 
-export type Player = { id: string; xuid: string; gamertag: string; ranks: RankSummary | null };
+export type Player = { id: string; xuid: string; gamertag: string; gamerpicUrl: string | null; ranks: RankSummary | null };
 
 export type Relationship = "none" | "friends" | "sent" | "received";
 export type FriendEntry = { friendshipId: string; player: Player };
@@ -33,12 +33,14 @@ export type Challenge = {
   challengerId: string;
   opponentId: string;
   format: Format;
-  metricKind: "stat" | "medal" | null;
-  metricKey: string | null;
+  metricKind: "stat" | "medal";
+  metricKey: string; // a stat key, or a medal nameId as text
   target: number | null;
   matchCount: number | null;
   playlist: PlaylistFilter;
   durationDays: number;
+  betAmount: number | null; // whole dollars; null = no bet
+  betPoints: number | null; // in-app points per player; null = no stake
   status: ChallengeStatus;
   createdAt: string;
   acceptedAt: string | null;
@@ -86,12 +88,14 @@ export type ChallengeProgress = {
 export type NewChallenge = {
   opponentId: string;
   format: Format;
-  metricKind: "stat" | "medal" | null;
-  metricKey: string | null;
+  metricKind: "stat" | "medal";
+  metricKey: string; // a stat key, or a medal nameId as text
   target: number | null;
   matchCount: number | null;
   playlist: PlaylistFilter;
   durationDays: number;
+  betAmount: number | null;
+  betPoints: number | null;
 };
 
 export type AdminStatus = {
@@ -99,3 +103,53 @@ export type AdminStatus = {
   medalCount: number;
   careerRankCount: number;
 };
+
+// Daily & weekly challenges (our own, the same for everyone).
+export type RotatingChallenge = {
+  id: string;
+  title: string;
+  kind: "stat" | "medal" | "wins" | "matches";
+  rankedOnly: boolean;
+  difficulty: "easy" | "medium" | "hard";
+  points: number;
+  target: number;
+  progress: number;
+  complete: boolean;
+  claimedAt: string | null;
+  medalSpriteIndex: number | null;
+};
+
+export type RotatingSet = { start: string; end: string; challenges: RotatingChallenge[] };
+
+export type RotatingChallenges = { daily: RotatingSet; weekly: RotatingSet; syncError: string | null };
+
+export type PointsEntry = { id: string; amount: number; reason: string; description: string; createdAt: string };
+
+export type Points = { balance: number; history: PointsEntry[] };
+
+export type NotificationType = "challenge_won" | "challenge_lost" | "challenge_draw" | "challenge_expired" | "challenge_forfeited";
+
+export type AppNotification = {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  challengeId: string | null;
+  readAt: string | null;
+  createdAt: string;
+};
+
+export type Notifications = { items: AppNotification[]; unread: number };
+
+export type LeaderboardScope = "everyone" | "friends";
+
+export type LeaderboardEntry = {
+  rank: number;
+  xuid: string;
+  gamertag: string;
+  gamerpicUrl: string | null;
+  points: number;
+  wins: number;
+};
+
+export type Leaderboard = { entries: LeaderboardEntry[]; me: LeaderboardEntry | null; total: number };

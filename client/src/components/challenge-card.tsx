@@ -5,10 +5,23 @@ import { errorMessage } from "../api/client";
 import { statusText } from "../lib/challenge-status";
 import { buttonStyles } from "../lib/styles";
 import type { Challenge } from "../types";
+import { formatBet, formatPoints } from "../../../shared/challenge-rules";
+import { BetBadge, PointsBadge } from "./bet-notice";
 import { MedalIcon } from "./medal-icon";
 import { PlayerName } from "./player-name";
 
 // One challenge in the list: what it is, who's playing, and what you can do.
+// What the card's link says depends on where the challenge is: still running,
+// decided, or one that never started. Pending cards have Accept/Decline instead.
+const LINK_LABEL: Record<Challenge["status"], string | null> = {
+  pending: null,
+  active: "View progress",
+  completed: "View results",
+  expired: "View results",
+  declined: "View details",
+  cancelled: "View details",
+};
+
 export function ChallengeCard({ challenge: c, meId }: { challenge: Challenge; meId: string }) {
   return (
     <article className="flex flex-col gap-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
@@ -22,14 +35,16 @@ export function ChallengeCard({ challenge: c, meId }: { challenge: Challenge; me
             </p>
           )}
         </div>
-        {c.status !== "pending" && (
-          <span className="ml-auto shrink-0 text-sm text-green-700 dark:text-green-400">View progress →</span>
+        {LINK_LABEL[c.status] && (
+          <span className="ml-auto shrink-0 text-sm text-green-700 dark:text-green-400">{LINK_LABEL[c.status]} →</span>
         )}
       </Link>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <PlayerName player={c.challenger} />
         <span className="text-zinc-500">vs</span>
         <PlayerName player={c.opponent} />
+        {c.betPoints !== null && <PointsBadge amount={c.betPoints} />}
+        {c.betAmount !== null && <BetBadge amount={c.betAmount} />}
         <span className="ml-auto text-xs text-zinc-500">{statusText(c, meId)}</span>
       </div>
       <ChallengeActions challenge={c} />
@@ -45,7 +60,10 @@ export function ChallengeActions({ challenge: c }: { challenge: Challenge }) {
   const mutation = useMutation({
     mutationFn: (response: ChallengeResponse) => respondToChallenge(c.id, response),
     // Mark challenge data as out of date, so every page showing it refetches.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["challenges"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["challenges"] });
+      queryClient.invalidateQueries({ queryKey: ["points"] }); // stakes may have moved
+    },
   });
 
   const them = c.iAmChallenger ? c.opponent : c.challenger;
@@ -56,11 +74,24 @@ export function ChallengeActions({ challenge: c }: { challenge: Challenge }) {
     }
   };
 
+  const accept = () => {
+    // Stakes and bets are agreements: make accepting them a conscious step.
+    const terms = [
+      c.betPoints !== null &&
+        `${formatPoints(c.betPoints)} of your points will be held now. The winner gets ${formatPoints(c.betPoints * 2)}.`,
+      c.betAmount !== null &&
+        `There's a ${formatBet(c.betAmount)} cash side bet: you agree to pay ${them.gamertag} ${formatBet(c.betAmount)} if you lose (and they pay you if you win). Money is settled between you two, never through Halo Challenges.`,
+    ].filter(Boolean);
+    if (terms.length === 0 || window.confirm(`Accept this challenge?\n\n${terms.join("\n\n")}`)) {
+      mutation.mutate("accept");
+    }
+  };
+
   let buttons = null;
   if (c.status === "pending" && !c.iAmChallenger) {
     buttons = (
       <>
-        <button className={buttonStyles.primary} disabled={mutation.isPending} onClick={() => mutation.mutate("accept")}>
+        <button className={buttonStyles.primary} disabled={mutation.isPending} onClick={accept}>
           Accept
         </button>
         <button className={buttonStyles.secondary} disabled={mutation.isPending} onClick={() => mutation.mutate("decline")}>

@@ -10,7 +10,7 @@ router.use(requireUser);
 // gamertag: gamertags can change (and contain spaces), xuids never do.
 router.get("/:xuid", async (req: Request, res: Response) => {
   const xuid = String(req.params.xuid);
-  const player = await prisma.user.findUnique({ where: { xuid }, select: { id: true, xuid: true, gamertag: true } });
+  const player = await prisma.user.findUnique({ where: { xuid }, select: { id: true, xuid: true, gamertag: true, gamerpicUrl: true } });
   if (!player) {
     res.status(404).json({ error: "Player not found." });
     return;
