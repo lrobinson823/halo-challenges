@@ -8,14 +8,24 @@
 export const TIER_NAMES = ["Bronze", "Silver", "Gold", "Platinum", "Diamond", "Onyx"] as const;
 export type TierName = (typeof TIER_NAMES)[number];
 
-export type AchievementCategory = "career" | "medals" | "ranked" | "duels" | "points";
+// What each tier is worth, by tier (Bronze first). The achievement score is
+// a profile number like Gamerscore: it can't be spent. The reward points go
+// into your spendable points balance (smaller, to keep stakes balanced).
+export const TIER_SCORE = [10, 20, 40, 80, 120, 200] as const;
+export const TIER_REWARD_POINTS = [5, 10, 20, 40, 60, 100] as const;
+export const tierScore = (tier: number) => TIER_SCORE[tier - 1] ?? 0;
+export const tierRewardPoints = (tier: number) => TIER_REWARD_POINTS[tier - 1] ?? 0;
+
+export type AchievementCategory = "career" | "modes" | "medals" | "ranked" | "duels" | "points" | "milestones";
 
 export const ACHIEVEMENT_CATEGORIES: Record<AchievementCategory, { label: string; help: string }> = {
   career: { label: "Halo career", help: "Lifetime totals across all your matchmade games." },
+  modes: { label: "Game modes", help: "Objective stats from Capture the Flag, Zones, Oddball and the other modes." },
   medals: { label: "Medals", help: "Lifetime medal counts from matchmade games." },
   ranked: { label: "Ranks", help: "Your highest Ranked Arena rank ever, and your career rank." },
   duels: { label: "1v1s & friends", help: "Challenges against your friends, and your friends list." },
   points: { label: "Daily & weekly", help: "Daily and weekly challenges you've claimed, and the points they earned you." },
+  milestones: { label: "Milestones", help: "Achievements about achievements: how many tiers you've unlocked." },
 };
 
 // Everything an achievement can measure. "halo." values come from Halo's
@@ -36,6 +46,15 @@ export type AchievementMetric =
   | "halo.flagCaptures"
   | "halo.zoneCaptures"
   | "halo.vehicleDestroys"
+  | "halo.hijacks"
+  | "halo.personalScore"
+  | "halo.shotsHit"
+  | "halo.flagCarriersKilled"
+  | "halo.skullHours" // hours holding the Oddball skull
+  | "halo.extractions"
+  | "halo.eliminations"
+  | "halo.seedsDeposited"
+  | "halo.infectedKilled"
   | `halo.medal.${string}` // medal nameId
   | "halo.csrTier" // highest Ranked Arena tier ever: 1 = Bronze … 6 = Onyx
   | "halo.csrMax" // highest Ranked Arena CSR ever
@@ -52,7 +71,20 @@ export type AchievementMetric =
   | "app.stakesWon"
   | "app.biggestPot"
   | "app.rematchWins"
-  | "app.friends";
+  | "app.friends"
+  | "app.stakePointsWon" // points profit from won stakes
+  | "app.moneyWon" // dollars won in side bets (honor system)
+  | "app.quickWins" // 1v1s won within 24 hours of accepting
+  | "app.medalWins"
+  | "app.rankedWins"
+  | "app.distinctWins" // different stats/medals you've won a 1v1 on
+  | "app.topRivalGames" // most 1v1s finished against one friend
+  | "app.challengesSent"
+  | "app.challengesAccepted"
+  | "app.dailyStreak" // longest run of days with a daily claimed
+  | "app.weeklyStreak" // longest run of weeks with a weekly claimed
+  | "app.tiersUnlocked"
+  | "app.achievementScore";
 
 export type Achievement = {
   id: string; // never change once released: unlocks are stored by id
@@ -115,12 +147,32 @@ export const ACHIEVEMENTS: Achievement[] = [
     tiers: tiers6(100, 1_000, 2_500, 5_000, 10_000, 25_000), unit: "callout assists", goal: (n) => `Get ${n} callout assists` },
   { id: "career-spree", name: "Unstoppable", category: "career", icon: "🔥", metric: "halo.bestSpree",
     tiers: tiers6(5, 10, 15, 20, 25, 30), unit: "kill spree", goal: (n) => `Get a ${n}-kill spree in one life` },
-  { id: "career-flags", name: "Flag Runner", category: "career", icon: "🚩", metric: "halo.flagCaptures",
+  { id: "career-flags", name: "Flag Runner", category: "modes", icon: "🚩", metric: "halo.flagCaptures",
     tiers: tiers6(10, 50, 100, 250, 500, 1_000), unit: "flag captures", goal: (n) => `Capture ${n} flags` },
-  { id: "career-zones", name: "Zone Control", category: "career", icon: "📍", metric: "halo.zoneCaptures",
+  { id: "career-zones", name: "Zone Control", category: "modes", icon: "📍", metric: "halo.zoneCaptures",
     tiers: tiers6(25, 100, 500, 1_000, 2_500, 5_000), unit: "zone captures", goal: (n) => `Capture ${n} zones` },
   { id: "career-vehicles", name: "Wrecking Crew", category: "career", icon: "🚙", metric: "halo.vehicleDestroys",
     tiers: tiers6(25, 100, 250, 500, 1_000, 2_500), unit: "vehicles destroyed", goal: (n) => `Destroy ${n} vehicles` },
+  { id: "career-hijacks", name: "Carjacker", category: "career", icon: "🛻", metric: "halo.hijacks",
+    tiers: tiers6(5, 25, 50, 100, 250, 500), unit: "hijacks", goal: (n) => `Hijack ${n} vehicles` },
+  { id: "career-score", name: "Point Machine", category: "career", icon: "📊", metric: "halo.personalScore",
+    tiers: tiers6(100_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 10_000_000), unit: "personal score", goal: (n) => `Earn ${n} personal score` },
+  { id: "career-shots", name: "Trigger Happy", category: "career", icon: "🎯", metric: "halo.shotsHit",
+    tiers: tiers6(10_000, 50_000, 100_000, 250_000, 500_000, 1_000_000), unit: "shots hit", goal: (n) => `Land ${n} shots` },
+
+  // --- Game modes -----------------------------------------------------------------
+  { id: "modes-flag-stopper", name: "Flag Stopper", category: "modes", icon: "🛑", metric: "halo.flagCarriersKilled",
+    tiers: tiers6(25, 100, 250, 500, 1_000, 2_500), unit: "flag carriers killed", goal: (n) => `Kill ${n} flag carriers` },
+  { id: "modes-oddball", name: "Skull Keeper", category: "modes", icon: "💀", metric: "halo.skullHours",
+    tiers: tiers6(1, 5, 10, 25, 50, 100), unit: "hours with the skull", goal: (n) => `Hold the Oddball skull for ${n} hours` },
+  { id: "modes-extraction", name: "Extractor", category: "modes", icon: "📡", metric: "halo.extractions",
+    tiers: tiers6(10, 50, 100, 250, 500, 1_000), unit: "extractions", goal: (n) => `Complete ${n} extractions` },
+  { id: "modes-elimination", name: "Last One Standing", category: "modes", icon: "☠️", metric: "halo.eliminations",
+    tiers: tiers6(50, 250, 500, 1_000, 2_500, 5_000), unit: "eliminations", goal: (n) => `Get ${n} eliminations` },
+  { id: "modes-stockpile", name: "Seed Hoarder", category: "modes", icon: "🌱", metric: "halo.seedsDeposited",
+    tiers: tiers6(10, 50, 100, 250, 500, 1_000), unit: "power seeds deposited", goal: (n) => `Deposit ${n} power seeds` },
+  { id: "modes-infection", name: "Zombie Slayer", category: "modes", icon: "🧟", metric: "halo.infectedKilled",
+    tiers: tiers6(50, 250, 500, 1_000, 2_500, 5_000), unit: "infected killed", goal: (n) => `Kill ${n} infected` },
 
   // --- Medals ------------------------------------------------------------------
   medal("medal-double", "622331684", "Double Trouble", "Double Kill", tiers6(100, 500, 2_500, 5_000, 10_000, 25_000)),
@@ -166,6 +218,24 @@ export const ACHIEVEMENTS: Achievement[] = [
     tiers: tiers6(200, 1_000, 2_500, 5_000, 10_000, 25_000), unit: "pts pot", goal: (n) => `Win a ${n} pts pot in one 1v1` },
   { id: "duel-rematch", name: "Run It Back", category: "duels", icon: "↻", metric: "app.rematchWins",
     tiers: tiers6(1, 5, 10, 25, 50, 100), unit: "rematch wins", goal: (n) => `Win ${n} rematches` },
+  { id: "duel-bankroll", name: "Bankroll", category: "duels", icon: "🏦", metric: "app.stakePointsWon",
+    tiers: tiers6(500, 2_500, 10_000, 25_000, 50_000, 100_000), unit: "pts won from stakes", goal: (n) => `Win ${n} pts from stakes` },
+  { id: "duel-cash", name: "Paid in Full", category: "duels", icon: "💵", metric: "app.moneyWon",
+    tiers: tiers6(10, 50, 100, 250, 500, 1_000), unit: "dollars won", goal: (n) => `Win $${n} in side bets` },
+  { id: "duel-quick", name: "Quick Draw", category: "duels", icon: "⚡", metric: "app.quickWins",
+    tiers: tiers6(1, 5, 10, 25, 50, 100), unit: "quick wins", goal: (n) => `Win ${n} 1v1s within 24 hours of accepting` },
+  { id: "duel-medal", name: "Medal Hunter", category: "duels", icon: "🏅", metric: "app.medalWins",
+    tiers: tiers6(1, 5, 10, 25, 50, 100), unit: "medal 1v1 wins", goal: (n) => `Win ${n} medal 1v1s` },
+  { id: "duel-ranked", name: "Ranked Rival", category: "duels", icon: "🏆", metric: "app.rankedWins",
+    tiers: tiers6(1, 5, 10, 25, 50, 100), unit: "ranked-only wins", goal: (n) => `Win ${n} ranked-only 1v1s` },
+  { id: "duel-variety", name: "Jack of All Trades", category: "duels", icon: "🃏", metric: "app.distinctWins",
+    tiers: tiers6(2, 4, 6, 8, 12, 16), unit: "different stats and medals", goal: (n) => `Win 1v1s on ${n} different stats or medals` },
+  { id: "duel-nemesis", name: "Nemesis", category: "duels", icon: "😈", metric: "app.topRivalGames",
+    tiers: tiers6(3, 5, 10, 25, 50, 100), unit: "1v1s vs one friend", goal: (n) => `Finish ${n} 1v1s against the same friend` },
+  { id: "duel-sent", name: "Instigator", category: "duels", icon: "📨", metric: "app.challengesSent",
+    tiers: tiers6(5, 25, 50, 100, 250, 500), unit: "challenges sent", goal: (n) => `Send ${n} 1v1 challenges` },
+  { id: "duel-accepted", name: "Never Back Down", category: "duels", icon: "🛡️", metric: "app.challengesAccepted",
+    tiers: tiers6(5, 25, 50, 100, 250, 500), unit: "challenges accepted", goal: (n) => `Accept ${n} 1v1 challenges` },
 
   // --- Daily & weekly -----------------------------------------------------------------
   { id: "points-earned", name: "Point Collector", category: "points", icon: "🪙", metric: "app.pointsEarned",
@@ -178,6 +248,17 @@ export const ACHIEVEMENTS: Achievement[] = [
     tiers: tiers6(1, 7, 30, 60, 100, 365), unit: "perfect days", goal: (n) => `Claim all 3 dailies in one day, ${n} times` },
   { id: "points-perfect-week", name: "Perfect Week", category: "points", icon: "🗓️", metric: "app.perfectWeeks",
     tiers: tiers6(1, 4, 12, 26, 52, 104), unit: "perfect weeks", goal: (n) => `Claim all 5 weeklies in one week, ${n} times` },
+  { id: "points-daily-streak", name: "Daily Streak", category: "points", icon: "📆", metric: "app.dailyStreak",
+    tiers: tiers6(3, 7, 14, 30, 60, 100), unit: "days in a row", goal: (n) => `Claim a daily ${n} days in a row` },
+  { id: "points-weekly-streak", name: "Weekly Streak", category: "points", icon: "🔁", metric: "app.weeklyStreak",
+    tiers: tiers6(2, 4, 8, 12, 26, 52), unit: "weeks in a row", goal: (n) => `Claim a weekly ${n} weeks in a row` },
+
+  // --- Milestones ---------------------------------------------------------------------
+  { id: "meta-tiers", name: "Completionist", category: "milestones", icon: "🧩", metric: "app.tiersUnlocked",
+    tiers: tiers6(10, 25, 50, 100, 200, 350), unit: "tiers unlocked", goal: (n) => `Unlock ${n} achievement tiers` },
+  { id: "meta-score", name: "Achievement Hunter", category: "milestones", icon: "🌠", metric: "app.achievementScore",
+    tiers: tiers6(500, 1_500, 3_000, 6_000, 10_000, 15_000), unit: "achievement score", goal: (n) => `Reach an achievement score of ${n}` },
+
   { id: "social-friends", name: "Squad Up", category: "duels", icon: "👥", metric: "app.friends",
     tiers: tiers6(1, 5, 10, 25, 50, 100), unit: "friends", goal: (n) => `Have ${n} friends on Halo Challenges` },
 ];

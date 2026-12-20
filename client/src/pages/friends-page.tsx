@@ -173,9 +173,11 @@ function PlayerList({ children, empty }: { children: React.ReactNode[]; empty?: 
 
 function PlayerRow({ player, children }: { player: Player; children: React.ReactNode }) {
   return (
-    <li className="flex items-center justify-between gap-3 px-4 py-2.5">
+    // flex-wrap: on a phone the buttons drop below the name instead of
+    // squeezing it or running off the screen.
+    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5">
       <PlayerName player={player} />
-      <div className="flex gap-2">{children}</div>
+      <div className="ml-auto flex shrink-0 gap-2">{children}</div>
     </li>
   );
 }

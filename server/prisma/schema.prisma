@@ -295,6 +295,7 @@ enum PointsReason {
   bet_payout // won a points bet
   bet_refund // bet called off (declined, cancelled, draw, expired)
   admin_grant // given by an admin (testing, prizes)
+  achievement // reward for unlocking an achievement tier
 
   @@map("points_reason")
 }

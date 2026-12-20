@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import {
   ACHIEVEMENT_CATEGORIES,
   ACHIEVEMENTS_BY_ID,
@@ -7,6 +7,8 @@ import {
   thresholdText,
   TIER_NAMES,
   TOTAL_TIERS,
+  tierRewardPoints,
+  tierScore,
   type Achievement,
   type AchievementCategory,
 } from "../../../shared/achievements";
@@ -35,6 +37,16 @@ export function AchievementsPanel({ xuid, isMe }: { xuid: string; isMe: boolean 
     queryKey: ["achievements", xuid],
     queryFn: () => fetchAchievements(xuid),
   });
+  // Viewing achievements records new unlocks, which pay points and raise the
+  // score: refresh the header balance, the profile score and the bell.
+  const queryClient = useQueryClient();
+  const score = data?.score;
+  useEffect(() => {
+    if (score === undefined) return;
+    queryClient.invalidateQueries({ queryKey: ["points"] });
+    queryClient.invalidateQueries({ queryKey: ["player", xuid] });
+    queryClient.invalidateQueries({ queryKey: ["notifications"] });
+  }, [score, xuid, queryClient]);
   // Medal sprites, for medal achievements' icons (cached forever: medals don't change).
   const { data: medals } = useQuery({ queryKey: ["medals"], queryFn: fetchMedals, staleTime: Infinity });
   const spriteOf = new Map(medals?.map((m) => [String(m.nameId), m.spriteIndex]));
@@ -43,7 +55,7 @@ export function AchievementsPanel({ xuid, isMe }: { xuid: string; isMe: boolean 
     <section className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium tracking-wide text-zinc-500 uppercase">Achievements</h2>
-        {data && <Summary items={data.achievements} />}
+        {data && <Summary items={data.achievements} score={data.score} />}
       </div>
 
       {isPending && <p className="text-zinc-500">Checking achievements… (the first time reads career totals from Halo)</p>}
@@ -92,11 +104,12 @@ export function AchievementsPanel({ xuid, isMe }: { xuid: string; isMe: boolean 
   );
 }
 
-function Summary({ items }: { items: AchievementProgress[] }) {
+function Summary({ items, score }: { items: AchievementProgress[]; score: number }) {
   const unlocked = items.reduce((n, p) => n + p.tiers.filter(Boolean).length, 0);
   const maxed = items.filter((p) => p.tiers.length > 0 && p.tiers.every(Boolean)).length;
   return (
     <span className="text-sm text-zinc-500">
+      <span className="font-semibold text-fuchsia-700 dark:text-fuchsia-300">🌠 {score.toLocaleString()}</span> score ·{" "}
       <span className="font-semibold text-zinc-900 dark:text-zinc-100">{unlocked}</span> / {TOTAL_TIERS} tiers
       {maxed > 0 && <> · {maxed} maxed out</>}
     </span>
@@ -142,7 +155,15 @@ function AchievementCard({ a, p, sprite }: { a: Achievement; p: AchievementProgr
           </span>
         </div>
 
-        <p className="text-xs text-zinc-500">{maxed ? goalText(a, a.tiers.length - 1) + " ✓" : goalText(a, next!)}</p>
+        <p className="text-xs text-zinc-500">
+          {maxed ? goalText(a, a.tiers.length - 1) + " ✓" : goalText(a, next!)}
+          {next !== null && (
+            <span className="text-zinc-400">
+              {" "}
+              · {TIER_NAMES[next]}: +{tierScore(next + 1)} score, +{tierRewardPoints(next + 1)} pts
+            </span>
+          )}
+        </p>
 
         {/* Progress toward the next tier */}
         <div

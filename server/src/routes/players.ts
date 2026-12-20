@@ -3,7 +3,8 @@ import { getPlayerRanks } from "../lib/player-ranks";
 import prisma from "../lib/prisma";
 import { getRivalry } from "../lib/rivalry";
 import { currentUser, requireUser } from "../lib/session";
-import { getAchievementsFor, getCareerStatsFor } from "../lib/achievements";
+import { getAchievementScore, getAchievementsFor, getCareerStatsFor } from "../lib/achievements";
+import { getBettingRecord } from "../lib/betting";
 
 const router = Router();
 router.use(requireUser);
@@ -17,11 +18,15 @@ router.get("/:xuid", async (req: Request, res: Response) => {
     res.status(404).json({ error: "Player not found." });
     return;
   }
-  const ranks = (await getPlayerRanks([player.id])).get(player.id) ?? null;
   // Your record against them (not shown on your own profile).
   const me = currentUser(req);
-  const rivalry = player.id === me.id ? null : await getRivalry(me.id, player.id);
-  res.json({ player: { ...player, ranks }, rivalry });
+  const [ranks, rivalry, achievementScore, betting] = await Promise.all([
+    getPlayerRanks([player.id]).then((r) => r.get(player.id) ?? null),
+    player.id === me.id ? null : getRivalry(me.id, player.id),
+    getAchievementScore(player.id),
+    getBettingRecord(player.id),
+  ]);
+  res.json({ player: { ...player, ranks, achievementScore }, rivalry, betting });
 });
 
 // GET /api/players/:xuid/stats — lifetime matchmade career stats.

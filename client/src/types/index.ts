@@ -12,6 +12,14 @@ export type RankSummary = {
 
 export type Player = { id: string; xuid: string; gamertag: string; gamerpicUrl: string | null; ranks: RankSummary | null };
 
+// The profile: a player plus their achievement score.
+export type ProfilePlayer = Player & { achievementScore: number };
+
+// One side of a betting record. won = the loser's share you took; lost = your
+// share that went to the winner. Draws and expired 1v1s don't count.
+export type BetSide = { won: number; lost: number; net: number; wins: number; losses: number };
+export type BettingRecord = { points: BetSide; money: BetSide };
+
 export type Relationship = "none" | "friends" | "sent" | "received";
 export type FriendEntry = { friendshipId: string; player: Player };
 export type FriendsOverview = { friends: FriendEntry[]; incoming: FriendEntry[]; outgoing: FriendEntry[] };
@@ -187,7 +195,12 @@ export type Series = Pick<Rivalry, "wins" | "losses" | "draws" | "played">;
 // and, per tier, when it was unlocked (null = not yet).
 export type AchievementProgress = { id: string; value: number | null; tiers: (string | null)[] };
 
-export type Achievements = { achievements: AchievementProgress[]; haloUpdatedAt: string | null; haloError: string | null };
+export type Achievements = {
+  achievements: AchievementProgress[];
+  score: number;
+  haloUpdatedAt: string | null;
+  haloError: string | null;
+};
 
 // Lifetime matchmade stats (a trimmed copy of Halo's service record).
 export type CareerRecord = {

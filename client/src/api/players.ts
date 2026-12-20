@@ -1,7 +1,9 @@
-import type { Achievements, CareerStats, Player, Rivalry } from "../types";
+import type { Achievements, BettingRecord, CareerStats, ProfilePlayer, Rivalry } from "../types";
 import { api } from "./client";
 
-export async function fetchPlayer(xuid: string): Promise<{ player: Player; rivalry: Rivalry | null }> {
+export async function fetchPlayer(
+  xuid: string,
+): Promise<{ player: ProfilePlayer; rivalry: Rivalry | null; betting: BettingRecord }> {
   const { data } = await api.get(`/players/${encodeURIComponent(xuid)}`);
   return data;
 }
