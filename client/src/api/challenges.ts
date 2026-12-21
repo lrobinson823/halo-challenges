@@ -25,6 +25,15 @@ export async function rematchChallenge(id: string): Promise<{ id: string; create
   return data;
 }
 
+// Settling a cash side bet (only a record: the app never moves money).
+export async function markBetPaid(id: string) {
+  await api.post(`/challenges/${id}/bet/paid`);
+}
+
+export async function confirmBetPaid(id: string) {
+  await api.post(`/challenges/${id}/bet/confirm`);
+}
+
 export async function respondToChallenge(id: string, response: ChallengeResponse) {
   await api.post(`/challenges/${id}/${response}`);
 }

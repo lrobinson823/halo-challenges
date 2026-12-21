@@ -4,6 +4,7 @@ import { useMe } from "../api/auth";
 import { fetchChallenges } from "../api/challenges";
 import { ChallengeCard } from "../components/challenge-card";
 import { DailyWeeklyPanel } from "../components/daily-weekly-panel";
+import { ActivityFeed } from "../components/activity-feed";
 
 const TABS = { "1v1": "1v1", daily: "Daily & Weekly" } as const;
 type Tab = keyof typeof TABS;
@@ -75,6 +76,17 @@ function OneVsOneList() {
               ))}
             </section>
           ))}
+      {me && (
+        <section className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="font-medium">Recent activity</h2>
+            <Link to="/friends#activity" className="text-sm text-green-700 hover:underline dark:text-green-400">
+              See all →
+            </Link>
+          </div>
+          <ActivityFeed limit={5} />
+        </section>
+      )}
     </div>
   );
 }

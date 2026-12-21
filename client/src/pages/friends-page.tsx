@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { errorMessage } from "../api/client";
 import {
   acceptFriendRequest,
@@ -9,6 +9,7 @@ import {
   searchPlayers,
   sendFriendRequest,
 } from "../api/friends";
+import { ActivityFeed } from "../components/activity-feed";
 import { PlayerName } from "../components/player-name";
 import { buttonStyles, inputStyles } from "../lib/styles";
 import type { Player, SearchResult } from "../types";
@@ -31,8 +32,19 @@ export default function FriendsPage() {
   // (the list and the search results share the "friends" key prefix).
   const action = useMutation({
     mutationFn: (run: () => Promise<void>) => run(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["friends"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["friends"] });
+      queryClient.invalidateQueries({ queryKey: ["activity"] });
+    },
   });
+
+  // "See all" on the Challenges page links to #activity. The section only
+  // exists once the friends list has loaded, so scroll to it then.
+  const { hash } = useLocation();
+  const loaded = friends.isSuccess;
+  useEffect(() => {
+    if (loaded && hash === "#activity") document.getElementById("activity")?.scrollIntoView();
+  }, [loaded, hash]);
 
   function search(e: FormEvent) {
     e.preventDefault(); // stop the browser's own form submit (a full page reload)
@@ -95,11 +107,19 @@ export default function FriendsPage() {
             </section>
           )}
 
+          <section id="activity" className="flex scroll-mt-20 flex-col gap-3">
+            <h2 className="font-medium">Friends activity</h2>
+            <ActivityFeed />
+          </section>
+
           <section className="flex flex-col gap-3">
             <h2 className="font-medium">Your friends</h2>
             <PlayerList empty="No friends yet. Search for a player above.">
               {friends.data.friends.map((f) => (
                 <PlayerRow key={f.friendshipId} player={f.player}>
+                  <Link to={`/players/${f.player.xuid}`} className={buttonStyles.secondary}>
+                    Profile
+                  </Link>
                   <Link to={`/challenges/new?opponent=${f.player.id}`} className={buttonStyles.primary}>
                     Challenge
                   </Link>

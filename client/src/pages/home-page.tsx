@@ -307,12 +307,13 @@ function DailiesAndWeeklies() {
 // Made-up players for the landing page preview (labelled as a sample), so
 // the section looks alive before there are real players to show.
 const SAMPLE_BOARD: Leaderboard = {
+  by: "points",
   entries: [
-    { rank: 1, xuid: "sample-1", gamertag: "RedViper", gamerpicUrl: null, points: 48_250, wins: 37 },
-    { rank: 2, xuid: "sample-2", gamertag: "SilentCarbine", gamerpicUrl: null, points: 41_900, wins: 29 },
-    { rank: 3, xuid: "sample-3", gamertag: "BlueFalcon", gamerpicUrl: null, points: 36_475, wins: 31 },
-    { rank: 4, xuid: "sample-4", gamertag: "Zer0 Gravity", gamerpicUrl: null, points: 28_100, wins: 18 },
-    { rank: 5, xuid: "sample-5", gamertag: "WarthogWendy", gamerpicUrl: null, points: 22_640, wins: 22 },
+    { rank: 1, xuid: "sample-1", gamertag: "RedViper", gamerpicUrl: null, value: 48_250, points: 48_250, wins: 37 },
+    { rank: 2, xuid: "sample-2", gamertag: "SilentCarbine", gamerpicUrl: null, value: 41_900, points: 41_900, wins: 29 },
+    { rank: 3, xuid: "sample-3", gamertag: "BlueFalcon", gamerpicUrl: null, value: 36_475, points: 36_475, wins: 31 },
+    { rank: 4, xuid: "sample-4", gamertag: "Zer0 Gravity", gamerpicUrl: null, value: 28_100, points: 28_100, wins: 18 },
+    { rank: 5, xuid: "sample-5", gamertag: "WarthogWendy", gamerpicUrl: null, value: 22_640, points: 22_640, wins: 22 },
   ],
   me: null,
   total: 5,

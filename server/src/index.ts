@@ -13,6 +13,7 @@ import friendsRouter from "./routes/friends";
 import imagesRouter from "./routes/images";
 import medalsRouter from "./routes/medals";
 import leaderboardRouter from "./routes/leaderboard";
+import activityRouter from "./routes/activity";
 import notificationsRouter from "./routes/notifications";
 import playersRouter from "./routes/players";
 import pointsRouter from "./routes/points";
@@ -40,6 +41,7 @@ app.use("/api/rotating-challenges", rotatingChallengesRouter);
 app.use("/api/points", pointsRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/leaderboard", leaderboardRouter);
+app.use("/api/activity", activityRouter);
 
 // Last stop for any error a route throws (Express 5 also catches rejected
 // promises from async handlers and sends them here). Log the details, send

@@ -63,6 +63,7 @@ export function ChallengeActions({ challenge: c }: { challenge: Challenge }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["challenges"] });
       queryClient.invalidateQueries({ queryKey: ["points"] }); // stakes may have moved
+      queryClient.invalidateQueries({ queryKey: ["activity"] }); // a forfeit finishes it
     },
   });
 

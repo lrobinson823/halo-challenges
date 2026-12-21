@@ -5,10 +5,11 @@ import { CareerRankIcon, CsrBadge } from "../components/rank-badges";
 import { csrLabel } from "../lib/ranks";
 import { Gamerpic } from "../components/gamerpic";
 import { useMe } from "../api/auth";
-import { AchievementsPanel } from "../components/achievements-panel";
+import { AchievementsPanel, Showcase } from "../components/achievements-panel";
 import { CareerStatsPanel } from "../components/career-stats-panel";
 import { formatBet, formatPoints } from "../../../shared/challenge-rules";
-import type { BetSide, BettingRecord, Rivalry, RivalryResult } from "../types";
+import type { ReactNode } from "react";
+import type { BetSettlement, BetSide, BettingRecord, Rivalry, RivalryResult } from "../types";
 
 // A player's profile. The URL uses the xuid, not the gamertag: gamertags can
 // change, xuids never do. Three tabs keep it short; the tab is in the URL
@@ -92,6 +93,8 @@ export default function PlayerPage() {
           </div>
         </div>
       </header>
+
+      <Showcase items={player.showcase} isMe={isMe} />
 
       <div
         role="tablist"
@@ -192,7 +195,7 @@ export default function PlayerPage() {
       {tab === "stats" && <CareerStatsPanel xuid={player.xuid} />}
       {tab === "betting" && <BettingSection betting={betting} isMe={isMe} name={player.gamertag} />}
       {tab === "achievements" && (
-        <AchievementsPanel xuid={player.xuid} isMe={isMe} />
+        <AchievementsPanel xuid={player.xuid} isMe={isMe} pinned={player.showcase.map((s) => s.id)} />
       )}
     </Page>
   );
@@ -221,7 +224,9 @@ function BettingSection({ betting, isMe, name }: { betting: BettingRecord; isMe:
           empty={none(betting.money)}
           emptyText={`${isMe ? "You haven't" : `${name} hasn't`} won or lost a side bet yet.`}
           note="Honor system: settled between players, never through the app."
-        />
+        >
+          <Settlement s={betting.settlement} who={isMe ? "You" : name} />
+        </BetCard>
       </div>
     </section>
   );
@@ -234,6 +239,7 @@ function BetCard(props: {
   empty: boolean;
   emptyText: string;
   note?: string;
+  children?: ReactNode;
 }) {
   const { side: s, format } = props;
   const signed = (n: number) => (n > 0 ? `+${format(n)}` : n < 0 ? `−${format(-n)}` : format(0));
@@ -257,7 +263,34 @@ function BetCard(props: {
           </span>
         </>
       )}
+      {props.children}
       {props.note && <span className="text-xs text-zinc-400">{props.note}</span>}
+    </div>
+  );
+}
+
+// How reliably they pay cash bets they lose (as confirmed by the winners),
+// and what's still open either way.
+function Settlement({ s, who }: { s: BetSettlement; who: string }) {
+  if (s.owed === 0 && s.owedToThem === 0) return null;
+  const all = s.owed > 0 && s.paid === s.owed;
+  return (
+    <div className="flex flex-col gap-1 border-t border-zinc-200 pt-2 text-xs dark:border-zinc-800">
+      {s.owed > 0 && (
+        <span className={all ? "font-medium text-green-700 dark:text-green-400" : "text-zinc-600 dark:text-zinc-400"}>
+          {all ? "✅ " : ""}Paid {s.paid} of {s.owed} bets lost
+        </span>
+      )}
+      {s.owedByThem > 0 && (
+        <span className="text-zinc-500">
+          {who} still {who === "You" ? "owe" : "owes"} {formatBet(s.owedByThem)} (not yet confirmed)
+        </span>
+      )}
+      {s.owedToThem > 0 && (
+        <span className="text-zinc-500">
+          {formatBet(s.owedToThem)} owed to {who === "You" ? "you" : who} (not yet confirmed)
+        </span>
+      )}
     </div>
   );
 }

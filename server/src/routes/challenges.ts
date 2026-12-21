@@ -279,4 +279,71 @@ router.post("/:id/forfeit", async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Settling a cash side bet. The app never moves money: these only record
+// what the players say happened, so friends can see who settles up.
+
+// The decided challenge with a side bet, if `me` played in it.
+async function decidedBet(tx: Tx, id: string, meId: string) {
+  const c = await tx.challenge.findFirst({
+    where: {
+      id,
+      status: "completed",
+      winnerId: { not: null },
+      betAmount: { not: null },
+      OR: [{ challengerId: meId }, { opponentId: meId }],
+    },
+  });
+  if (!c || !c.winnerId || !c.betAmount) return null;
+  const loserId = c.winnerId === c.challengerId ? c.opponentId : c.challengerId;
+  return { c, winnerId: c.winnerId, loserId, bet: `$${c.betAmount.toLocaleString()}` };
+}
+
+// POST /api/challenges/:id/bet/paid: the loser says they paid.
+router.post("/:id/bet/paid", (req, res) =>
+  respond(req, res, async (tx, me, id) => {
+    const d = await decidedBet(tx, id, me.id);
+    if (!d || d.loserId !== me.id) return 0;
+    const { count } = await tx.challenge.updateMany({ where: { id, betPaidAt: null }, data: { betPaidAt: new Date() } });
+    if (count) {
+      await notify(tx, [
+        {
+          userId: d.winnerId,
+          type: "bet_paid",
+          title: `${me.gamertag} says they paid you ${d.bet}`,
+          body: "Got it? Confirm it on the challenge.",
+          challengeId: id,
+        },
+      ]);
+    }
+    return 1; // already marked: nothing to change, still fine
+  }),
+);
+
+// POST /api/challenges/:id/bet/confirm: the winner confirms they got paid.
+// Works even if the loser never marked it: confirming counts as paid.
+router.post("/:id/bet/confirm", (req, res) =>
+  respond(req, res, async (tx, me, id) => {
+    const d = await decidedBet(tx, id, me.id);
+    if (!d || d.winnerId !== me.id) return 0;
+    const now = new Date();
+    const { count } = await tx.challenge.updateMany({
+      where: { id, betConfirmedAt: null },
+      data: { betConfirmedAt: now, betPaidAt: d.c.betPaidAt ?? now },
+    });
+    if (count) {
+      await notify(tx, [
+        {
+          userId: d.loserId,
+          type: "bet_confirmed",
+          title: `${me.gamertag} confirmed your ${d.bet} payment`,
+          body: "All square. Rematch?",
+          challengeId: id,
+        },
+      ]);
+    }
+    return 1;
+  }),
+);
+
 export default router;

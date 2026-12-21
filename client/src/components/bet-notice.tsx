@@ -1,4 +1,8 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { BET_EXPLANATION, formatBet, formatPoints, POINTS_STAKE_EXPLANATION } from "../../../shared/challenge-rules";
+import { confirmBetPaid, markBetPaid } from "../api/challenges";
+import { errorMessage } from "../api/client";
 import type { Challenge } from "../types";
 
 // The "no money moves through this app" explanation, in one style everywhere.
@@ -23,6 +27,7 @@ export function BetSummary({ challenge: c, meId }: { challenge: Challenge; meId:
   const name = (id: string) => (id === meId ? "you" : id === c.challengerId ? c.challenger.gamertag : c.opponent.gamertag);
 
   let message: string;
+  let settle: ReactNode = null;
   switch (c.status) {
     case "pending":
       message = c.iAmChallenger
@@ -36,7 +41,10 @@ export function BetSummary({ challenge: c, meId }: { challenge: Challenge; meId:
       if (c.winnerId) {
         const loserId = c.winnerId === c.challengerId ? c.opponentId : c.challengerId;
         const owes = loserId === meId ? "owe" : "owes";
-        message = `${capitalize(name(loserId))} ${owes} ${name(c.winnerId)} ${bet}. Settle up between yourselves.`;
+        message = c.betConfirmedAt
+          ? `Settled: ${name(loserId)} paid ${name(c.winnerId)} ${bet}.`
+          : `${capitalize(name(loserId))} ${owes} ${name(c.winnerId)} ${bet}. Settle up between yourselves.`;
+        settle = <SettleUp challenge={c} meId={meId} loserId={loserId} />;
       } else {
         message = `It's a draw: nobody owes anything on the ${bet} bet.`;
       }
@@ -48,8 +56,49 @@ export function BetSummary({ challenge: c, meId }: { challenge: Challenge; meId:
   return (
     <section className="flex flex-col gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
       <p className="text-sm font-medium">💵 {message}</p>
+      {settle}
       <BetExplanation />
     </section>
+  );
+}
+
+// After a decided bet: the loser marks it paid, the winner confirms.
+function SettleUp({ challenge: c, meId, loserId }: { challenge: Challenge; meId: string; loserId: string }) {
+  const queryClient = useQueryClient();
+  const action = useMutation({
+    mutationFn: (kind: "paid" | "confirm") => (kind === "paid" ? markBetPaid(c.id) : confirmBetPaid(c.id)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["challenges"] });
+    },
+  });
+  if (c.betConfirmedAt) {
+    return <p className="text-xs text-green-700 dark:text-green-400">✅ Confirmed {new Date(c.betConfirmedAt).toLocaleDateString()}</p>;
+  }
+  const iLost = meId === loserId;
+  const iWon = meId === c.winnerId;
+  if (!iLost && !iWon) return null;
+  const button =
+    "self-start rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 bg-amber-600 text-white hover:bg-amber-500";
+  return (
+    <div className="flex flex-col gap-1.5 py-1">
+      {iLost &&
+        (c.betPaidAt ? (
+          <p className="text-xs text-zinc-600 dark:text-zinc-400">You marked it paid. Waiting for them to confirm.</p>
+        ) : (
+          <button className={button} disabled={action.isPending} onClick={() => action.mutate("paid")}>
+            I've paid
+          </button>
+        ))}
+      {iWon && (
+        <>
+          {c.betPaidAt && <p className="text-xs text-zinc-600 dark:text-zinc-400">They say they've paid you.</p>}
+          <button className={button} disabled={action.isPending} onClick={() => action.mutate("confirm")}>
+            Confirm received
+          </button>
+        </>
+      )}
+      {action.isError && <p className="text-xs text-red-600">{errorMessage(action.error)}</p>}
+    </div>
   );
 }
 

@@ -372,6 +372,36 @@ export async function getAchievementsFor(userId: string) {
   };
 }
 
+export const SHOWCASE_SIZE = 3;
+
+// The achievements a player pinned, each at its highest unlocked tier.
+// Pins without an unlocked tier (or no longer in the catalog) are skipped.
+export async function getShowcase(userId: string, ids: string[]) {
+  if (ids.length === 0) return [];
+  const rows = await prisma.userAchievement.findMany({
+    where: { userId, achievementId: { in: ids } },
+    orderBy: { tier: "desc" },
+  });
+  return ids.flatMap((id) => {
+    const top = rows.find((r) => r.achievementId === id);
+    return top && ACHIEVEMENTS_BY_ID.has(id) ? [{ id, tier: top.tier, unlockedAt: top.unlockedAt }] : [];
+  });
+}
+
+// Pin achievements (replaces the list). Only ones you've unlocked count.
+export async function setShowcase(userId: string, ids: string[]) {
+  const unique = [...new Set(ids)].slice(0, SHOWCASE_SIZE);
+  const unlocked = await prisma.userAchievement.findMany({
+    where: { userId, achievementId: { in: unique } },
+    distinct: ["achievementId"],
+    select: { achievementId: true },
+  });
+  const ok = new Set(unlocked.map((u) => u.achievementId));
+  const showcase = unique.filter((id) => ok.has(id));
+  await prisma.user.update({ where: { id: userId }, data: { showcase } });
+  return showcase;
+}
+
 // A player's achievement score (the sum of their unlocked tiers' scores).
 export async function getAchievementScore(userId: string) {
   const byTier = await prisma.userAchievement.groupBy({ by: ["tier"], where: { userId }, _count: true });

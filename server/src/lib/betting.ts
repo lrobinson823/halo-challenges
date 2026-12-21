@@ -17,8 +17,20 @@ export async function getBettingRecord(userId: string) {
       OR: [{ challengerId: userId }, { opponentId: userId }],
       AND: [{ OR: [{ betPoints: { not: null } }, { betAmount: { not: null } }] }],
     },
-    select: { winnerId: true, betPoints: true, betAmount: true },
+    select: { winnerId: true, betPoints: true, betAmount: true, betConfirmedAt: true },
   });
+  // Cash bets only: how reliably they pay, and what's still open.
+  const cash = decided.filter((c) => c.betAmount);
+  const lost = cash.filter((c) => c.winnerId !== userId);
+  const won = cash.filter((c) => c.winnerId === userId);
+  const unconfirmed = (list: typeof cash) => list.filter((c) => !c.betConfirmedAt);
+  const sum = (list: typeof cash) => list.reduce((n, c) => n + (c.betAmount ?? 0), 0);
+  const settlement = {
+    paid: lost.length - unconfirmed(lost).length, // bets they lost that the winner confirmed
+    owed: lost.length, // bets they lost
+    owedByThem: sum(unconfirmed(lost)), // dollars not yet confirmed as paid
+    owedToThem: sum(unconfirmed(won)), // dollars they haven't confirmed getting
+  };
   const tally = (amount: (c: (typeof decided)[number]) => number | null): BetSide => {
     const side = { won: 0, lost: 0, net: 0, wins: 0, losses: 0 };
     for (const c of decided) {
@@ -35,5 +47,5 @@ export async function getBettingRecord(userId: string) {
     side.net = side.won - side.lost;
     return side;
   };
-  return { points: tally((c) => c.betPoints), money: tally((c) => c.betAmount) };
+  return { points: tally((c) => c.betPoints), money: tally((c) => c.betAmount), settlement };
 }

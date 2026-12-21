@@ -17,31 +17,33 @@ datasource db {
 // One row per person. Signing in with Microsoft creates (or updates) this
 // row, so the Xbox identity *is* the account.
 model User {
-  id         String   @id @default(uuid()) @db.Uuid
-  xuid       String   @unique // Xbox user id: permanent, unlike gamertags
-  gamertag   String
-  gamerpicUrl String? @map("gamerpic_url") // Xbox profile picture, refreshed daily
+  id              String    @id @default(uuid()) @db.Uuid
+  xuid            String    @unique // Xbox user id: permanent, unlike gamertags
+  gamertag        String
+  gamerpicUrl     String?   @map("gamerpic_url") // Xbox profile picture, refreshed daily
   // When gamerpic (and gamertag) were last fetched from Xbox profiles.
   profileSyncedAt DateTime? @map("profile_synced_at") @db.Timestamptz
+  // Up to 3 achievement ids pinned to the top of the profile, in order.
+  showcase        String[]  @default([])
   // true = created by an admin for a test challenge, not by signing in.
   // Hidden from friend search; becomes false if the player ever signs in.
-  isPlaceholder Boolean @default(false) @map("is_placeholder")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  isPlaceholder   Boolean   @default(false) @map("is_placeholder")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  sessions           Session[]
-  sentRequests       Friendship[] @relation("requester")
-  receivedRequests   Friendship[] @relation("addressee")
-  challengesSent     Challenge[]  @relation("challenger")
-  challengesReceived Challenge[]  @relation("opponent")
-  challengesWon      Challenge[]  @relation("winner")
-  challengesForfeited Challenge[] @relation("forfeitedBy")
-  playerRank         PlayerRank?
-  rotatingClaims     RotatingChallengeClaim[]
-  notifications      Notification[]
-  pointsEntries      PointsEntry[]
-  haloCareerStats    HaloCareerStats?
-  achievements       UserAchievement[]
+  sessions            Session[]
+  sentRequests        Friendship[]             @relation("requester")
+  receivedRequests    Friendship[]             @relation("addressee")
+  challengesSent      Challenge[]              @relation("challenger")
+  challengesReceived  Challenge[]              @relation("opponent")
+  challengesWon       Challenge[]              @relation("winner")
+  challengesForfeited Challenge[]              @relation("forfeitedBy")
+  playerRank          PlayerRank?
+  rotatingClaims      RotatingChallengeClaim[]
+  notifications       Notification[]
+  pointsEntries       PointsEntry[]
+  haloCareerStats     HaloCareerStats?
+  achievements        UserAchievement[]
 
   @@map("users")
 }
@@ -178,22 +180,27 @@ enum ChallengeStatus {
 
 // A 1v1 challenge between two friends.
 model Challenge {
-  id           String          @id @default(uuid()) @db.Uuid
-  challengerId String          @map("challenger_id") @db.Uuid
-  opponentId   String          @map("opponent_id") @db.Uuid
-  format       ChallengeFormat
-  metricKind   MetricKind      @map("metric_kind")
-  metricKey    String          @map("metric_key") // stat key, or medal nameId as text
-  target       Int?
-  matchCount   Int?            @map("match_count")
-  playlist     PlaylistFilter  @default(any)
-  durationDays Int             @map("duration_days")
+  id             String          @id @default(uuid()) @db.Uuid
+  challengerId   String          @map("challenger_id") @db.Uuid
+  opponentId     String          @map("opponent_id") @db.Uuid
+  format         ChallengeFormat
+  metricKind     MetricKind      @map("metric_kind")
+  metricKey      String          @map("metric_key") // stat key, or medal nameId as text
+  target         Int?
+  matchCount     Int?            @map("match_count")
+  playlist       PlaylistFilter  @default(any)
+  durationDays   Int             @map("duration_days")
   // Optional side bet in whole US dollars (null = no bet). Only a record of
   // what the players agreed: the app never moves money. They settle privately.
-  betAmount    Int?            @map("bet_amount")
+  betAmount      Int?            @map("bet_amount")
   // Optional in-app points stake, per player (null = none). Unlike the cash
   // bet, the app enforces this one: both stakes are held, the winner gets both.
-  betPoints    Int?            @map("bet_points")
+  betPoints      Int?            @map("bet_points")
+  // Settling the cash bet after a win (still only a record, never a payment):
+  // the loser says they paid, the winner confirms they got it. A winner can
+  // confirm without waiting, which also counts as paid.
+  betPaidAt      DateTime?       @map("bet_paid_at") @db.Timestamptz
+  betConfirmedAt DateTime?       @map("bet_confirmed_at") @db.Timestamptz
 
   status        ChallengeStatus @default(pending)
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
@@ -205,12 +212,12 @@ model Challenge {
   // Set on a rematch: the finished challenge it was created from.
   rematchOfId   String?         @map("rematch_of_id") @db.Uuid
 
-  challenger  User  @relation("challenger", fields: [challengerId], references: [id], onDelete: Cascade)
-  opponent    User  @relation("opponent", fields: [opponentId], references: [id], onDelete: Cascade)
-  winner      User? @relation("winner", fields: [winnerId], references: [id], onDelete: SetNull)
-  forfeitedBy User? @relation("forfeitedBy", fields: [forfeitedById], references: [id], onDelete: SetNull)
-  rematchOf   Challenge?  @relation("rematch", fields: [rematchOfId], references: [id], onDelete: SetNull)
-  rematches   Challenge[] @relation("rematch")
+  challenger    User           @relation("challenger", fields: [challengerId], references: [id], onDelete: Cascade)
+  opponent      User           @relation("opponent", fields: [opponentId], references: [id], onDelete: Cascade)
+  winner        User?          @relation("winner", fields: [winnerId], references: [id], onDelete: SetNull)
+  forfeitedBy   User?          @relation("forfeitedBy", fields: [forfeitedById], references: [id], onDelete: SetNull)
+  rematchOf     Challenge?     @relation("rematch", fields: [rematchOfId], references: [id], onDelete: SetNull)
+  rematches     Challenge[]    @relation("rematch")
   pointsEntries PointsEntry[]
   notifications Notification[]
 
@@ -312,7 +319,7 @@ model PointsEntry {
   challengeId String?      @map("challenge_id") @db.Uuid // for bet_* rows: which 1v1
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
-  user  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   claim     RotatingChallengeClaim? @relation(fields: [claimId], references: [id], onDelete: SetNull)
   challenge Challenge?              @relation(fields: [challengeId], references: [id], onDelete: SetNull)
 
@@ -330,13 +337,15 @@ enum NotificationType {
   challenge_draw
   challenge_expired
   challenge_forfeited // the other player gave up: you win
-  challenge_received  // someone challenged you
-  challenge_accepted  // your challenge was accepted: it's on
-  challenge_declined  // your challenge was turned down
+  challenge_received // someone challenged you
+  challenge_accepted // your challenge was accepted: it's on
+  challenge_declined // your challenge was turned down
   challenge_cancelled // the challenger took it back
-  friend_request      // someone wants to be friends
-  friend_accepted     // your friend request was accepted
+  friend_request // someone wants to be friends
+  friend_accepted // your friend request was accepted
   achievement_unlocked // you reached a new achievement tier
+  bet_paid // the loser says they paid the side bet
+  bet_confirmed // the winner confirmed they got it
 
   @@map("notification_type")
 }

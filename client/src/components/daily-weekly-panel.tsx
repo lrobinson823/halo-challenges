@@ -93,6 +93,7 @@ function ChallengeRow({ challenge: c }: { challenge: RotatingChallenge }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["rotating-challenges"] });
       queryClient.invalidateQueries({ queryKey: ["points"] });
+      queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
   });
   const pct = Math.round((c.progress / c.target) * 100);

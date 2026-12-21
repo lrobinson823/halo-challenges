@@ -13,12 +13,17 @@ export type RankSummary = {
 export type Player = { id: string; xuid: string; gamertag: string; gamerpicUrl: string | null; ranks: RankSummary | null };
 
 // The profile: a player plus their achievement score.
-export type ProfilePlayer = Player & { achievementScore: number };
+export type ProfilePlayer = Player & { achievementScore: number; showcase: ShowcaseItem[] };
+
+// A pinned achievement, at its highest unlocked tier.
+export type ShowcaseItem = { id: string; tier: number; unlockedAt: string };
 
 // One side of a betting record. won = the loser's share you took; lost = your
 // share that went to the winner. Draws and expired 1v1s don't count.
 export type BetSide = { won: number; lost: number; net: number; wins: number; losses: number };
-export type BettingRecord = { points: BetSide; money: BetSide };
+// Cash bets they lost: how many the winner confirmed as paid, and what's open.
+export type BetSettlement = { paid: number; owed: number; owedByThem: number; owedToThem: number };
+export type BettingRecord = { points: BetSide; money: BetSide; settlement: BetSettlement };
 
 export type Relationship = "none" | "friends" | "sent" | "received";
 export type FriendEntry = { friendshipId: string; player: Player };
@@ -49,6 +54,8 @@ export type Challenge = {
   durationDays: number;
   betAmount: number | null; // whole dollars; null = no bet
   betPoints: number | null; // in-app points per player; null = no stake
+  betPaidAt: string | null; // the loser said they paid the side bet
+  betConfirmedAt: string | null; // the winner confirmed getting it
   status: ChallengeStatus;
   createdAt: string;
   acceptedAt: string | null;
@@ -149,7 +156,9 @@ export type NotificationType =
   | "challenge_cancelled"
   | "friend_request"
   | "friend_accepted"
-  | "achievement_unlocked";
+  | "achievement_unlocked"
+  | "bet_paid"
+  | "bet_confirmed";
 
 export type AppNotification = {
   id: string;
@@ -163,18 +172,56 @@ export type AppNotification = {
 
 export type Notifications = { items: AppNotification[]; unread: number };
 
+// The friends activity feed (see server/src/lib/activity.ts).
+export type ActivityPlayer = { xuid: string; gamertag: string; gamerpicUrl: string | null };
+export type ActivityItem = { id: string; at: string } & (
+  | {
+      kind: "duel";
+      challengeId: string | null; // set only for your own 1v1s
+      result: "win" | "forfeit" | "draw" | "expired";
+      winner: ActivityPlayer | null;
+      players: [ActivityPlayer, ActivityPlayer]; // [winner, loser] when there's a winner
+      description: string;
+      stakePoints: number | null;
+    }
+  | {
+      kind: "achievement";
+      player: ActivityPlayer;
+      achievement: { id: string; name: string; icon: string; tier: number; tierName: string };
+      count: number;
+    }
+  | {
+      kind: "claims";
+      player: ActivityPlayer;
+      period: "daily" | "weekly";
+      count: number;
+      size: number;
+      points: number;
+    }
+  | { kind: "friends"; players: [ActivityPlayer, ActivityPlayer] }
+);
+
 export type LeaderboardScope = "everyone" | "friends";
+
+// What a board ranks by (see server/src/lib/leaderboard.ts).
+export type LeaderboardKind = "points" | "score" | "wins" | "month";
 
 export type LeaderboardEntry = {
   rank: number;
   xuid: string;
   gamertag: string;
   gamerpicUrl: string | null;
+  value: number; // the number this board ranks by
   points: number;
   wins: number;
 };
 
-export type Leaderboard = { entries: LeaderboardEntry[]; me: LeaderboardEntry | null; total: number };
+export type Leaderboard = {
+  by: LeaderboardKind;
+  entries: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+  total: number;
+};
 
 export type RivalryResult = "win" | "loss" | "draw" | "expired";
 

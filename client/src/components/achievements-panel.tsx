@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
   ACHIEVEMENT_CATEGORIES,
@@ -13,12 +13,15 @@ import {
   type AchievementCategory,
 } from "../../../shared/achievements";
 import { fetchMedals } from "../api/medals";
-import { fetchAchievements } from "../api/players";
-import type { AchievementProgress } from "../types";
+import { fetchAchievements, saveShowcase } from "../api/players";
+import { errorMessage } from "../api/client";
+import type { AchievementProgress, ShowcaseItem } from "../types";
 import { MedalIcon } from "./medal-icon";
 
 // A player's achievements: a summary, category filters, and one card per
 // achievement with its tiers and progress to the next one.
+
+export const SHOWCASE_SIZE = 3;
 
 const TIER_STYLES = [
   { text: "text-amber-700 dark:text-amber-600", dot: "bg-amber-700", ring: "ring-amber-700/40" }, // Bronze
@@ -31,7 +34,7 @@ const TIER_STYLES = [
 
 type Filter = AchievementCategory | "all";
 
-export function AchievementsPanel({ xuid, isMe }: { xuid: string; isMe: boolean }) {
+export function AchievementsPanel({ xuid, isMe, pinned }: { xuid: string; isMe: boolean; pinned: string[] }) {
   const [filter, setFilter] = useState<Filter>("all");
   const { data, isPending, isError } = useQuery({
     queryKey: ["achievements", xuid],
@@ -47,6 +50,21 @@ export function AchievementsPanel({ xuid, isMe }: { xuid: string; isMe: boolean 
     queryClient.invalidateQueries({ queryKey: ["player", xuid] });
     queryClient.invalidateQueries({ queryKey: ["notifications"] });
   }, [score, xuid, queryClient]);
+  // Pinning (your own profile only): saves the whole list each time.
+  const pin = useMutation({
+    mutationFn: (id: string) =>
+      saveShowcase(pinned.includes(id) ? pinned.filter((p) => p !== id) : [...pinned, id]),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["player", xuid] }),
+  });
+  const pinning = isMe
+    ? {
+        pinned,
+        full: pinned.length >= SHOWCASE_SIZE,
+        busy: pin.isPending,
+        toggle: (id: string) => pin.mutate(id),
+      }
+    : undefined;
+
   // Medal sprites, for medal achievements' icons (cached forever: medals don't change).
   const { data: medals } = useQuery({ queryKey: ["medals"], queryFn: fetchMedals, staleTime: Infinity });
   const spriteOf = new Map(medals?.map((m) => [String(m.nameId), m.spriteIndex]));
@@ -82,6 +100,12 @@ export function AchievementsPanel({ xuid, isMe }: { xuid: string; isMe: boolean 
             ))}
           </div>
           {filter !== "all" && <p className="-mt-2 text-xs text-zinc-500">{ACHIEVEMENT_CATEGORIES[filter].help}</p>}
+          {isMe && (
+            <p className="-mt-2 text-xs text-zinc-500">
+              📌 Pin up to {SHOWCASE_SIZE} unlocked achievements to show them at the top of your profile.
+            </p>
+          )}
+          {pin.isError && <p className="text-xs text-red-600">{errorMessage(pin.error)}</p>}
 
           <div className="grid gap-3 sm:grid-cols-2">
             {data.achievements
@@ -89,7 +113,15 @@ export function AchievementsPanel({ xuid, isMe }: { xuid: string; isMe: boolean 
               .map((p) => {
                 const a = ACHIEVEMENTS_BY_ID.get(p.id);
                 if (!a) return null; // removed from the catalog since
-                return <AchievementCard key={p.id} a={a} p={p} sprite={a.medalId ? spriteOf.get(a.medalId) : undefined} />;
+                return (
+                  <AchievementCard
+                    key={p.id}
+                    a={a}
+                    p={p}
+                    sprite={a.medalId ? spriteOf.get(a.medalId) : undefined}
+                    pinning={pinning}
+                  />
+                );
               })}
           </div>
           {data.haloUpdatedAt && (
@@ -116,7 +148,10 @@ function Summary({ items, score }: { items: AchievementProgress[]; score: number
   );
 }
 
-function AchievementCard({ a, p, sprite }: { a: Achievement; p: AchievementProgress; sprite?: number }) {
+type Pinning = { pinned: string[]; full: boolean; busy: boolean; toggle: (id: string) => void };
+
+function AchievementCard(props: { a: Achievement; p: AchievementProgress; sprite?: number; pinning?: Pinning }) {
+  const { a, p, sprite, pinning } = props;
   // Tiers reached: unlocked ones count even if the number later dropped.
   const reached = Math.max(
     p.tiers.filter(Boolean).length,
@@ -150,8 +185,19 @@ function AchievementCard({ a, p, sprite }: { a: Achievement; p: AchievementProgr
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-baseline justify-between gap-2">
           <span className="truncate font-medium">{a.name}</span>
-          <span className={`shrink-0 text-xs font-semibold ${current?.text ?? "text-zinc-400"}`}>
-            {reached > 0 ? TIER_NAMES[reached - 1] : "Locked"}
+          <span className="flex shrink-0 items-center gap-1.5">
+            <span className={`text-xs font-semibold ${current?.text ?? "text-zinc-400"}`}>
+              {reached > 0 ? TIER_NAMES[reached - 1] : "Locked"}
+            </span>
+            {/* Only achievements with an unlocked tier can be pinned. */}
+            {pinning && p.tiers.some(Boolean) && (
+              <PinButton
+                pinned={pinning.pinned.includes(a.id)}
+                disabled={pinning.busy || (pinning.full && !pinning.pinned.includes(a.id))}
+                onClick={() => pinning.toggle(a.id)}
+                name={a.name}
+              />
+            )}
           </span>
         </div>
 
@@ -198,5 +244,64 @@ function AchievementCard({ a, p, sprite }: { a: Achievement; p: AchievementProgr
         </div>
       </div>
     </div>
+  );
+}
+
+function PinButton(props: { pinned: boolean; disabled: boolean; onClick: () => void; name: string }) {
+  return (
+    <button
+      onClick={props.onClick}
+      disabled={props.disabled}
+      aria-pressed={props.pinned}
+      aria-label={props.pinned ? `Unpin ${props.name}` : `Pin ${props.name} to your profile`}
+      title={
+        props.pinned ? "Unpin from your profile" : props.disabled ? `You can pin up to ${SHOWCASE_SIZE}` : "Pin to your profile"
+      }
+      className={`rounded px-1 text-sm leading-none disabled:cursor-not-allowed disabled:opacity-30 ${
+        props.pinned ? "" : "opacity-40 grayscale hover:opacity-100 hover:grayscale-0"
+      }`}
+    >
+      📌
+    </button>
+  );
+}
+
+// The pinned achievements, shown under the profile header on every tab.
+export function Showcase({ items, isMe }: { items: ShowcaseItem[]; isMe: boolean }) {
+  const { data: medals } = useQuery({ queryKey: ["medals"], queryFn: fetchMedals, staleTime: Infinity });
+  const spriteOf = new Map(medals?.map((m) => [String(m.nameId), m.spriteIndex]));
+  if (items.length === 0) {
+    return isMe ? (
+      <p className="rounded-lg border border-dashed border-zinc-300 p-3 text-sm text-zinc-500 dark:border-zinc-700">
+        📌 Show off your best: pin up to {SHOWCASE_SIZE} achievements from the Achievements tab.
+      </p>
+    ) : null;
+  }
+  return (
+    <ul aria-label="Pinned achievements" className="grid gap-2 sm:grid-cols-3">
+      {items.map((item) => {
+        const a = ACHIEVEMENTS_BY_ID.get(item.id);
+        if (!a) return null;
+        const style = TIER_STYLES[item.tier - 1];
+        const sprite = a.medalId ? spriteOf.get(a.medalId) : undefined;
+        return (
+          <li
+            key={item.id}
+            title={`${goalText(a, item.tier - 1)} · unlocked ${new Date(item.unlockedAt).toLocaleDateString()}`}
+            className="flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/60"
+          >
+            <span
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-xl ring-2 dark:bg-zinc-900 ${style.ring}`}
+            >
+              {sprite !== undefined ? <MedalIcon spriteIndex={sprite} name={a.name} size={30} /> : <span aria-hidden>{a.icon}</span>}
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-sm font-medium">{a.name}</span>
+              <span className={`text-xs font-semibold ${style.text}`}>{TIER_NAMES[item.tier - 1]}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

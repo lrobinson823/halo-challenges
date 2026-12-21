@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { fetchNotifications, markAllNotificationsRead, setNotificationRead } from "../api/notifications";
 import type { AppNotification, NotificationType, Notifications } from "../types";
+import { timeAgo } from "../lib/time";
 
 const KEY = ["notifications"];
 
@@ -29,6 +30,7 @@ export function NotificationBell() {
       queryClient.invalidateQueries({ queryKey: ["points"] });
       queryClient.invalidateQueries({ queryKey: ["challenges"] });
       queryClient.invalidateQueries({ queryKey: ["friends"] });
+      queryClient.invalidateQueries({ queryKey: ["activity"] });
     }
     seenNewest.current = newestId;
   }, [newestId, queryClient]);
@@ -167,6 +169,8 @@ function linkFor(n: AppNotification) {
 
 // Record<NotificationType, …> makes TypeScript insist every type has an icon.
 const ICONS: Record<NotificationType, string> = {
+  bet_paid: "💵",
+  bet_confirmed: "✅",
   challenge_won: "🏆",
   challenge_forfeited: "🏆",
   challenge_lost: "💀",
@@ -180,21 +184,6 @@ const ICONS: Record<NotificationType, string> = {
   friend_accepted: "🤝",
   achievement_unlocked: "🏅",
 };
-
-// "5 min ago", "yesterday", … using the browser's built-in formatter.
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-function timeAgo(iso: string) {
-  const seconds = (new Date(iso).getTime() - Date.now()) / 1000;
-  const steps: [Intl.RelativeTimeFormatUnit, number][] = [
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60],
-  ];
-  for (const [unit, size] of steps) {
-    if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
-  }
-  return "just now";
-}
 
 function BellIcon() {
   return (
